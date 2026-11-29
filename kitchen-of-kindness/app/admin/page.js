@@ -15,6 +15,7 @@ import {
 import { loginAdmin, serverSession } from '../../lib/adminLogin';
 import { geocodeUS, geocoderAvailable } from '../../lib/geocode';
 import MailTab from './MailTab';
+import { onSchedule } from '../../lib/day';
 
 const GOOGLE_MAPS_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
 const ALL_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
@@ -1194,9 +1195,7 @@ export default function AdminPage() {
     deliveryDates.forEach(date => {
       const dayName = dayNames[date.getDay()];
       const dStr = toDateStr(date);
-      const familiesForDay = activeFamilies.filter(f =>
-        (!f.delivery_days || f.delivery_days.includes(dayName)) && !isDayPaused(f, dStr)
-      );
+      const familiesForDay = activeFamilies.filter(f => onSchedule(f, dayName, dStr) && !isDayPaused(f, dStr));
       totalSlots += familiesForDay.length;
       if (date >= thisWeekStart && date <= thisWeekEnd) {
         thisWeekSlots += familiesForDay.length;
@@ -1226,8 +1225,8 @@ export default function AdminPage() {
     nextSevenDays.forEach(date => {
       const dateStr = date.toISOString().split('T')[0];
       const dayName = dayNames[date.getDay()];
-      const familiesForDay = activeFamilies.filter(f =>
-        (!f.delivery_days || f.delivery_days.includes(dayName)) && !isDayPaused(f, toDateStr(date))
+      const familiesForDay = activeFamilies.filter(
+        f => onSchedule(f, dayName, toDateStr(date)) && !isDayPaused(f, toDateStr(date))
       );
 
       familiesForDay.forEach(family => {
@@ -1326,7 +1325,7 @@ export default function AdminPage() {
     const dateStr = toDateStr(date);
     const list = families
       .filter(f => f.active !== false)
-      .filter(f => !f.delivery_days || f.delivery_days.includes(dayName))
+      .filter(f => onSchedule(f, dayName, dateStr))
       .filter(f => !isDayPaused(f, dateStr));
     const groups = computeGroups(list);
     return list

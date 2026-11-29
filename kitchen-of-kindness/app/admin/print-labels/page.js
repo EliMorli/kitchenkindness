@@ -8,6 +8,7 @@ import { formatAddress, formatNote } from '../../../lib/format';
 import { attachPauses, isDayPaused, isSaturdayPaused } from '../../../lib/pauses';
 import { loadSpecialOrdersForDate, toDateStr } from '../../../lib/weeks';
 import { markPrinted, logStage } from '../../../lib/kitchenDays';
+import { onSchedule } from '../../../lib/day';
 
 // Labels: JADENS 4 in × 6 in thermal shipping labels (portrait).
 // Printer paper-size driver setting should match (any standard 4×6 thermal printer).
@@ -120,7 +121,7 @@ function PrintLabelsContent() {
     const dayName = dayNames[date.getDay()];
     const isThursday = dayName === 'Thursday';
     const deliversToday = f =>
-      (!f.delivery_days || f.delivery_days.includes(dayName)) && !isDayPaused(f, dateStr);
+      onSchedule(f, dayName, dateStr) && !isDayPaused(f, dateStr);
     const satToday = f => isThursday && !!f.saturday_meals && !isSaturdayPaused(f, dateStr);
     const familiesForDay = families.filter(f => deliversToday(f) || satToday(f));
     const groups = computeGroups(familiesForDay);
