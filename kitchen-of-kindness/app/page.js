@@ -6,6 +6,7 @@ import { computeGroups, groupBadge } from '../lib/groups';
 import { formatAddress, formatNote } from '../lib/format';
 import { attachPauses, isDayPaused } from '../lib/pauses';
 import { toDateStr } from '../lib/weeks';
+import { onSchedule } from '../lib/day';
 
 // Families are loaded from Supabase - empty fallback if database is unavailable
 const fallbackFamilies = [];
@@ -325,9 +326,7 @@ export default function Home() {
   const getFamiliesForDate = (date) => {
     const dayName = dayNames[date.getDay()];
     const dateStr = toDateStr(date);
-    const list = families.filter(f =>
-      (!f.delivery_days || f.delivery_days.includes(dayName)) && !isDayPaused(f, dateStr)
-    );
+    const list = families.filter(f => onSchedule(f, dayName, dateStr) && !isDayPaused(f, dateStr));
     const groups = computeGroups(list);
     return list
       .map(f => ({ ...f, group: groups.get(f.family_id) ?? null }))

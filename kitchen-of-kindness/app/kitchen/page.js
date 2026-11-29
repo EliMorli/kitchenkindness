@@ -6,7 +6,7 @@ import { groupBadge } from '../../lib/groups';
 import { formatAddress, formatNote } from '../../lib/format';
 import { attachPauses } from '../../lib/pauses';
 import { loadSpecialOrdersForDate, orderTitle } from '../../lib/weeks';
-import { buildDay } from '../../lib/day';
+import { buildDay, isEveryoneDate } from '../../lib/day';
 import { buildWhatsAppList, buildChecklist } from '../../lib/whatsapp';
 import { markCopied, logStage } from '../../lib/kitchenDays';
 
@@ -161,6 +161,16 @@ export default function KitchenPage() {
           >
             {printFlash ? '✓ Sent to printer' : '🖨️ Print labels'}
           </button>
+          {isEveryoneDate(dateForSelectedDay()) && (
+            <button
+              className="kitchen-copy-btn"
+              onClick={handlePrintLabels}
+              disabled={filteredFamilies.length === 0 && specialOrders.length === 0}
+              title="Today every family on the list gets a meal: prints everyone's labels."
+            >
+              {printFlash ? '✓ Sent to printer' : "🖨️ Print today's orders"}
+            </button>
+          )}
           <span className="kitchen-summary-item">{filteredFamilies.length} Families</span>
           {isThursday ? (
             <>

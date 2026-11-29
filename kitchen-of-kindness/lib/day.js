@@ -10,6 +10,15 @@ import { DAY_NAMES, parseDate, toDateStr } from './weeks';
 
 export const KITCHEN_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
 
+// Dates (YYYY-MM-DD) when every family on the list gets a meal, whatever its
+// usual delivery days. Pauses still apply. Remove a date once it has passed.
+export const EVERYONE_DATES = ['2026-11-29'];
+export const isEveryoneDate = dateStr => EVERYONE_DATES.includes(dateStr);
+
+// Is the family's regular meal on this date (before pauses)?
+export const onSchedule = (f, dayName, dateStr) =>
+  isEveryoneDate(dateStr) || !f.delivery_days || f.delivery_days.includes(dayName);
+
 // Today, or the next Sunday when today is Friday/Saturday (the kitchen is
 // closed then). Local time, never UTC.
 export function defaultKitchenDate(now = new Date()) {
@@ -35,7 +44,7 @@ export function familiesForDate(families, dateStr) {
   const isThursday = dayName === 'Thursday';
   const list = families
     .map(f => {
-      const inDays = !f.delivery_days || f.delivery_days.includes(dayName);
+      const inDays = onSchedule(f, dayName, dateStr);
       const deliversToday = inDays && !isDayPaused(f, dateStr);
       const satToday = isThursday && !!f.saturday_meals && !isSaturdayPaused(f, dateStr);
       return { ...f, deliversToday, satToday };
