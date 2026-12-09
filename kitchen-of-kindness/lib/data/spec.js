@@ -4,7 +4,7 @@
 //     returning: bool,                 // writes: return the written rows
 //     filters: [[op, column, value]],  // op: eq neq is in gt gte lt lte
 //     order: [[column, ascending]], limit, single: 'one'|'maybe'|null,
-//     count: bool, head: bool, values, onConflict }
+//     count: bool, head: bool, values, onConflict, ignoreDuplicates }
 // checkSpec validates one against the table allowlist so the server only
 // runs simple, known queries. Pure, for tests and both sides.
 
@@ -59,7 +59,7 @@ export function checkSpec(input, { serverOnly = false } = {}) {
   }
   const order = [];
   for (const o of s.order || []) {
-    if (!Array.isArray(o) || !t.columns.includes(o[0])) return fail('Bad order.');
+    if (!Array.isArray(o) || !t.columns.includes(o[0]) || hidden.includes(o[0])) return fail('Bad order.');
     order.push([o[0], o[1] !== false]);
   }
   let limit = null;
@@ -92,7 +92,8 @@ export function checkSpec(input, { serverOnly = false } = {}) {
     ok: true,
     spec: {
       table: s.table, action: s.action, columns, returning: s.action === 'select' || !!s.returning, filters, order, limit,
-      single, count: !!s.count, head: !!s.head, values, onConflict, serverOnly
+      single, count: !!s.count, head: !!s.head, values, onConflict, ignoreDuplicates: s.action === 'upsert' && !!s.ignoreDuplicates,
+      serverOnly
     }
   };
 }

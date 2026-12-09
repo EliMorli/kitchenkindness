@@ -86,6 +86,7 @@ export function createMemoryData({ seed = {}, now = () => new Date() } = {}) {
             const cols = spec.onConflict.split(',');
             const existing = t.find(r => cols.every(c => values[c] != null && String(r[c]) === String(values[c])));
             if (existing) {
+              if (spec.ignoreDuplicates) continue;
               Object.assign(existing, clone(values));
               written.push(existing);
               continue;

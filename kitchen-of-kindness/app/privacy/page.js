@@ -5,7 +5,7 @@ export const metadata = {
   description: 'How Kitchen of Kindness uses the information people share with us.'
 };
 
-const UPDATED = 'October 15, 2026';
+const UPDATED = 'December 9, 2026';
 
 export default function PrivacyPage() {
   return (
@@ -58,10 +58,17 @@ export default function PrivacyPage() {
         </ul>
 
         <h2>Who can see it</h2>
-        <p>
-          Only our kitchen team, behind a password. Delivery drivers see the address and delivery notes they need, never
-          names.
-        </p>
+        <ul>
+          <li>
+            Addresses, phone numbers, delivery notes and volunteers’ details are kept on our server, where only our
+            kitchen team can reach them, after signing in with the team’s password.
+          </li>
+          <li>
+            Volunteers who sign up on this website see which delivery slots are open. They never see addresses, phone
+            numbers or other volunteers’ details.
+          </li>
+          <li>Our coordinator sends each driver only the details of their own deliveries.</li>
+        </ul>
 
         <h2>Keeping and deleting</h2>
         <p>

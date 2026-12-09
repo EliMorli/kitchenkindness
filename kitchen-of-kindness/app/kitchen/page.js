@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { supabase } from '../../lib/supabase';
+import { organizerDb } from '../../lib/data/client';
+import OrganizerGate from '../OrganizerGate';
 import { groupBadge } from '../../lib/groups';
 import { formatAddress, formatNote } from '../../lib/format';
 import { attachPauses } from '../../lib/pauses';
@@ -19,7 +20,17 @@ const getDefaultDay = () => {
   return 'Sunday';
 };
 
+// The table lists every family's address, so it needs the admin login
+// (checked on the server, once per device). Data loads only after it.
 export default function KitchenPage() {
+  return (
+    <OrganizerGate title="Kitchen">
+      <KitchenContent />
+    </OrganizerGate>
+  );
+}
+
+function KitchenContent() {
   const [families, setFamilies] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedDay, setSelectedDay] = useState(getDefaultDay);
@@ -33,16 +44,15 @@ export default function KitchenPage() {
   }, []);
 
   const loadFamilies = async () => {
-    if (!supabase) { setLoading(false); return; }
     try {
-      const { data, error } = await supabase
+      const { data, error } = await organizerDb
         .from('families')
         .select('*')
         .eq('active', true)
         .order('family_id', { ascending: true });
 
       if (error) throw error;
-      setFamilies(await attachPauses(supabase, data || []));
+      setFamilies(await attachPauses(organizerDb, data || []));
     } catch (error) {
       console.error('Error loading families:', error);
     }
@@ -65,9 +75,8 @@ export default function KitchenPage() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      if (!supabase) return;
       try {
-        const weeks = await loadSpecialOrdersForDate(supabase, dateForSelectedDay());
+        const weeks = await loadSpecialOrdersForDate(organizerDb, dateForSelectedDay());
         if (!cancelled) setSpecialWeeks(weeks);
       } catch (e) {
         console.error('Error loading special orders:', e);
@@ -94,13 +103,13 @@ export default function KitchenPage() {
 
   const handleCopyList = async () => {
     if (await copyToClipboard(buildWhatsAppList(day), setCopiedFlash)) {
-      logStage(markCopied, supabase, day.dateStr);
+      logStage(markCopied, organizerDb, day.dateStr);
     }
   };
 
   const handleCopyChecklist = async () => {
     if (await copyToClipboard(buildChecklist(day, window.location.origin), setCopiedChecklistFlash)) {
-      logStage(markCopied, supabase, day.dateStr);
+      logStage(markCopied, organizerDb, day.dateStr);
     }
   };
 

@@ -100,3 +100,11 @@ test('server code can use the claim-code column; browser requests cannot', async
   assert.equal(found.data.length, 1);
   assert.equal(checkSpec({ table: 'delivery_assignments', action: 'select', columns: 'claim_token_hash' }).ok, false);
 });
+
+test('browser requests cannot sort by the hidden column; upsert can ignore duplicates', async () => {
+  assert.equal(checkSpec({ table: 'delivery_assignments', action: 'select', columns: 'id', order: [['claim_token_hash', true]] }).ok, false);
+  const db = createMemoryData({ seed: { kitchen_days: [{ delivery_date: '2026-12-09', printed_labels: 4 }] } });
+  const spec = checkSpec({ table: 'kitchen_days', action: 'upsert', values: { delivery_date: '2026-12-09', printed_labels: null }, onConflict: 'delivery_date', ignoreDuplicates: true });
+  await db.run(spec.spec);
+  assert.equal(db.tables.kitchen_days[0].printed_labels, 4);
+});

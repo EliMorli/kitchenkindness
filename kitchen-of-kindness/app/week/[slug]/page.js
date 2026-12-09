@@ -1,82 +1,132 @@
 'use client';
 
+// Public "special week" sign-up page. Everything comes from /api/weeks/[slug],
+// which shows each day's capacity and how many spots are taken: never who
+// took them (names and phones are for the coordinator only).
+//
+// Signing up returns a token, kept on this device in localStorage
+// ('kok_week_signups'); a day is "yours" when you hold a token for it, and
+// only the token can cancel it.
+
 import { use, useEffect, useRef, useState } from 'react';
-import { supabase } from '../../../lib/supabase';
-import {
-  loadWeek, activeSignups, spotsLeft, isFull, todayStr, dayName, shortDate, longDate, parseDate
-} from '../../../lib/weeks';
+import { todayStr, dayName, shortDate, longDate } from '../../../lib/weeks';
 
 const CONFETTI_COLORS = ['#f59e0b', '#ef4444', '#0891b2', '#8b5cf6', '#10b981', '#ec4899', '#fbbf24'];
+const SIGNUPS_KEY = 'kok_week_signups';
+const POLL_MS = 30 * 1000;
 
 const firstName = full => String(full || '').trim().split(/\s+/)[0] || '';
-const initials = full =>
-  String(full || '').trim().split(/\s+/).slice(0, 2).map(w => w[0]?.toUpperCase() || '').join('');
+
+// null when unlimited, otherwise remaining spots (never below 0).
+const spotsLeft = day => (day.capacity == null ? null : Math.max(0, day.capacity - day.taken));
+const isFull = day => day.capacity != null && day.taken >= day.capacity;
+
+// Your sign-ups on this device: { [signupId]: { token, dayId } }.
+function readSignups() {
+  try {
+    const v = JSON.parse(localStorage.getItem(SIGNUPS_KEY) || '{}');
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSignups(signups) {
+  try {
+    localStorage.setItem(SIGNUPS_KEY, JSON.stringify(signups));
+  } catch {
+    // Private mode: the sign-up still counts, but can't be cancelled from here later.
+  }
+}
 
 export default function WeekPage({ params }) {
   const { slug } = use(params);
-  const [week, setWeek] = useState(null);
+  const [sheet, setSheet] = useState(null); // { week, days, today }
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [selectedDay, setSelectedDay] = useState(null);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [mySignups, setMySignups] = useState({});
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState(null);
   const [confetti, setConfetti] = useState([]);
   const cardRefs = useRef({});
   const scrolledRef = useRef(false);
-  const today = todayStr();
+  const loadedRef = useRef(false);
+  const week = sheet?.week;
+  const days = sheet?.days || [];
+  // The kitchen's date (Los Angeles) from the server, so "past" matches it.
+  const today = sheet?.today || todayStr();
+
+  // GET (no body) or POST to /api/weeks/[slug]...; always { status, ...json }.
+  const api = async (path, body) => {
+    const init = body
+      ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+      : {};
+    try {
+      const res = await fetch(`/api/weeks/${encodeURIComponent(slug)}${path}`, { ...init, cache: 'no-store', credentials: 'same-origin' });
+      const data = await res.json().catch(() => ({}));
+      return { ...data, status: res.status };
+    } catch {
+      return { status: 0, error: 'network', message: 'No connection. Check the internet and try again.' };
+    }
+  };
 
   useEffect(() => {
     try {
       setName(localStorage.getItem('kok_volunteer_name') || '');
       setPhone(localStorage.getItem('kok_volunteer_phone') || '');
     } catch {}
+    setMySignups(readSignups());
+    // Another tab signed up or cancelled.
+    const onStorage = e => { if (e.key === SIGNUPS_KEY) setMySignups(readSignups()); };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, []);
 
   const refresh = async () => {
-    if (!supabase) { setLoading(false); setError('Sign-ups are unavailable right now.'); return; }
-    try {
-      const w = await loadWeek(supabase, slug);
-      setWeek(w);
-      if (!w) setError('This sign-up week doesn\'t exist.');
-      else if (!w.active) setError('This sign-up week is closed.');
-      else setError('');
-    } catch (e) {
-      console.error('Error loading week:', e);
-      setError('Could not load this week. Please try again.');
+    const r = await api('');
+    if (r.status === 200 && r.week) {
+      loadedRef.current = true;
+      setSheet({ week: r.week, days: r.days || [], today: r.today });
+      setError(r.week.active ? '' : 'This sign-up week is closed.');
+    } else if (r.status === 404) {
+      setSheet(null);
+      setError('This sign-up week doesn\'t exist.');
+    } else {
+      console.error('Error loading week:', r.error || r.status);
+      // Keep showing the last good sheet if a background refresh fails.
+      if (!loadedRef.current) setError(r.status === 503 ? 'Sign-ups are unavailable right now.' : 'Could not load this week. Please try again.');
     }
     setLoading(false);
   };
 
   useEffect(() => { refresh(); }, [slug]);
 
-  // Live updates: other volunteers' sign-ups appear without a reload.
+  // Other volunteers' sign-ups show up within 30 seconds while the tab is
+  // open, and right away when coming back to it.
   useEffect(() => {
-    if (!supabase || !week?.id) return;
-    const channel = supabase
-      .channel(`week-${week.id}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'volunteer_week_signups' }, () => refresh())
-      .subscribe();
-    const onVisible = () => { if (document.visibilityState === 'visible') refresh(); };
-    document.addEventListener('visibilitychange', onVisible);
+    const tick = () => { if (document.visibilityState === 'visible') refresh(); };
+    const timer = setInterval(tick, POLL_MS);
+    document.addEventListener('visibilitychange', tick);
     return () => {
-      supabase.removeChannel(channel);
-      document.removeEventListener('visibilitychange', onVisible);
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
     };
-  }, [week?.id]);
+  }, [slug]);
 
   // Land on today's bubble (or the next upcoming day) the first time it renders.
   useEffect(() => {
     if (!week || scrolledRef.current) return;
-    const target = week.days.find(d => d.date === today) || week.days.find(d => d.date > today);
+    const target = days.find(d => d.date === today) || days.find(d => d.date > today);
     if (target && cardRefs.current[target.id]) {
       scrolledRef.current = true;
       setTimeout(() => {
         cardRefs.current[target.id]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }, 250);
     }
-  }, [week]);
+  }, [sheet]);
 
   const showToast = (text, kind = 'ok') => {
     setToast({ text, kind });
@@ -96,8 +146,19 @@ export default function WeekPage({ params }) {
     setTimeout(() => setConfetti([]), 1800);
   };
 
-  const mySignup = day =>
-    activeSignups(day).find(s => name && s.volunteer_name.trim().toLowerCase() === name.trim().toLowerCase());
+  // Your sign-up for a day on this device: { signupId, token } or null.
+  const mySignup = day => {
+    const hit = Object.entries(mySignups).find(([, s]) => s && String(s.dayId) === String(day.id));
+    return hit ? { signupId: hit[0], token: hit[1].token } : null;
+  };
+
+  const saveSignup = (signupId, value) => {
+    const next = { ...readSignups() };
+    if (value) next[signupId] = value;
+    else delete next[signupId];
+    writeSignups(next);
+    setMySignups(next);
+  };
 
   const openSignup = day => {
     if (day.date < today || isFull(day) || mySignup(day)) return;
@@ -105,63 +166,56 @@ export default function WeekPage({ params }) {
   };
 
   const handleSignup = async () => {
-    if (!supabase || !selectedDay) return;
+    if (!selectedDay) return;
     const cleanName = name.trim();
     const cleanPhone = phone.trim();
     if (!cleanName || !cleanPhone) return;
     setSaving(true);
-    try {
-      // Re-check capacity right before inserting so two people tapping at once
-      // can't both take the last spot.
-      if (selectedDay.capacity != null) {
-        const { count, error: cErr } = await supabase
-          .from('volunteer_week_signups')
-          .select('id', { count: 'exact', head: true })
-          .eq('day_id', selectedDay.id)
-          .is('cancelled_at', null);
-        if (cErr) throw cErr;
-        if ((count ?? 0) >= selectedDay.capacity) {
-          setSelectedDay(null);
-          showToast(`${dayName(selectedDay.date)} just filled up — pick another day! 😅`, 'warn');
-          await refresh();
-          setSaving(false);
-          return;
-        }
-      }
-      const { error: iErr } = await supabase
-        .from('volunteer_week_signups')
-        .insert({ day_id: selectedDay.id, volunteer_name: cleanName, volunteer_phone: cleanPhone });
-      if (iErr) throw iErr;
+    const day = selectedDay;
+    const r = await api('/signup', { dayId: day.id, name: cleanName, phone: cleanPhone });
+    if (r.status === 200 && r.token) {
+      saveSignup(String(r.signupId), { token: r.token, dayId: day.id });
       try {
         localStorage.setItem('kok_volunteer_name', cleanName);
         localStorage.setItem('kok_volunteer_phone', cleanPhone);
       } catch {}
       setSelectedDay(null);
       burstConfetti();
-      showToast(`🎉 You're in for ${dayName(selectedDay.date)}! Thank you, ${firstName(cleanName)}!`);
+      showToast(`🎉 You're in for ${dayName(day.date)}! Thank you, ${firstName(cleanName)}!`);
       await refresh();
-    } catch (e) {
-      console.error('Sign-up failed:', e);
-      showToast('Something went wrong — please try again.', 'warn');
+    } else if (r.error === 'full') {
+      setSelectedDay(null);
+      showToast(`${dayName(day.date)} just filled up — pick another day! 😅`, 'warn');
+      await refresh();
+    } else if (['past', 'closed', 'no_day', 'not_found'].includes(r.error)) {
+      setSelectedDay(null);
+      showToast(r.message, 'warn');
+      await refresh();
+    } else {
+      // Bad name or phone: keep the form open so it can be fixed.
+      console.error('Sign-up failed:', r.error || r.status);
+      showToast(r.message || 'Something went wrong — please try again.', 'warn');
     }
     setSaving(false);
   };
 
   const handleCancel = async day => {
     const mine = mySignup(day);
-    if (!supabase || !mine) return;
+    if (!mine) return;
     if (!confirm(`Cancel your spot on ${dayName(day.date)}?`)) return;
-    try {
-      const { error: uErr } = await supabase
-        .from('volunteer_week_signups')
-        .update({ cancelled_at: new Date().toISOString() })
-        .eq('id', mine.id);
-      if (uErr) throw uErr;
+    const r = await api('/cancel', mine);
+    if (r.status === 200) {
+      saveSignup(mine.signupId, null);
       showToast(`Your ${dayName(day.date)} spot is open again.`);
       await refresh();
-    } catch (e) {
-      console.error('Cancel failed:', e);
-      showToast('Could not cancel — please try again.', 'warn');
+    } else if (r.error === 'not_yours') {
+      // Already cancelled (maybe by the coordinator): forget it here.
+      saveSignup(mine.signupId, null);
+      showToast(r.message, 'warn');
+      await refresh();
+    } else {
+      console.error('Cancel failed:', r.error || r.status);
+      showToast(r.message || 'Could not cancel — please try again.', 'warn');
     }
   };
 
@@ -179,11 +233,11 @@ export default function WeekPage({ params }) {
     );
   }
 
-  const limitedDays = week.days.filter(d => d.capacity != null);
+  const limitedDays = days.filter(d => d.capacity != null);
   const totalCapacity = limitedDays.reduce((s, d) => s + d.capacity, 0);
-  const totalFilled = limitedDays.reduce((s, d) => s + Math.min(d.capacity, activeSignups(d).length), 0);
-  const unlimitedCount = week.days.filter(d => d.capacity == null).reduce((s, d) => s + activeSignups(d).length, 0);
-  const todayInWeek = week.days.find(d => d.date === today);
+  const totalFilled = limitedDays.reduce((s, d) => s + Math.min(d.capacity, d.taken), 0);
+  const unlimitedCount = days.filter(d => d.capacity == null).reduce((s, d) => s + d.taken, 0);
+  const todayInWeek = days.find(d => d.date === today);
   const todayLeft = todayInWeek ? spotsLeft(todayInWeek) : null;
   const pct = totalCapacity ? Math.round((totalFilled / totalCapacity) * 100) : 0;
 
@@ -237,14 +291,18 @@ export default function WeekPage({ params }) {
       </header>
 
       <main className="wk-days">
-        {week.days.map((day, idx) => {
-          const signups = activeSignups(day);
+        {days.map((day, idx) => {
           const left = spotsLeft(day);
           const past = day.date < today;
           const isToday = day.date === today;
           const full = isFull(day);
-          const mine = mySignup(day);
+          const mine = !!mySignup(day);
           const status = past ? 'past' : isToday ? 'today' : 'upcoming';
+          // Taken spots show no names: just a check, and "You" on one of them
+          // when this device holds a sign-up for the day.
+          const takenSpot = i => (
+            <span key={`t${i}`} className="wk-spot taken">{mine && i === 0 ? 'You' : '✓'}</span>
+          );
           return (
             <section
               key={day.id}
@@ -276,28 +334,22 @@ export default function WeekPage({ params }) {
 
               <div className="wk-spots">
                 {day.capacity != null
-                  ? Array.from({ length: day.capacity }, (_, i) => {
-                      const s = signups[i];
-                      return s ? (
-                        <span key={i} className="wk-spot taken" title={s.volunteer_name}>{initials(s.volunteer_name)}</span>
-                      ) : (
-                        <span key={i} className={`wk-spot open ${past ? 'past' : ''}`}>+</span>
-                      );
-                    })
+                  ? Array.from({ length: day.capacity }, (_, i) =>
+                      i < day.taken ? takenSpot(i) : <span key={i} className={`wk-spot open ${past ? 'past' : ''}`}>+</span>
+                    )
                   : (
                     <>
-                      {signups.map(s => (
-                        <span key={s.id} className="wk-spot taken" title={s.volunteer_name}>{initials(s.volunteer_name)}</span>
-                      ))}
+                      {Array.from({ length: day.taken }, (_, i) => takenSpot(i))}
                       {!past && <span className="wk-spot open">+</span>}
                     </>
                   )}
               </div>
 
-              {signups.length > 0 && (
+              {day.taken > 0 && (
                 <div className="wk-names">
-                  {signups.map(s => firstName(s.volunteer_name)).join(', ')}
-                  {day.capacity == null && ` — ${signups.length} so far`}
+                  {day.taken} {day.taken === 1 ? 'volunteer' : 'volunteers'}
+                  {day.capacity == null ? ' so far' : ' signed up'}
+                  {mine && ' — including you!'}
                 </div>
               )}
 

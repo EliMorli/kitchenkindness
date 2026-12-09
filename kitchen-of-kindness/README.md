@@ -6,7 +6,7 @@ A simple web app for volunteers to sign up for food delivery slots.
 
 - 📅 Weekly calendar view of delivery slots
 - ✅ Click to claim open delivery slots
-- 👥 See who's signed up for each slot
+- 👥 See which slots are taken (who took them stays private)
 - 📊 Stats dashboard showing slots filled/open
 - 🔒 Simple password protection for volunteers
 - 💾 Persistent storage with Supabase
@@ -34,12 +34,12 @@ CREATE TABLE delivery_assignments (
 CREATE INDEX idx_delivery_date ON delivery_assignments(delivery_date);
 CREATE INDEX idx_family_id ON delivery_assignments(family_id);
 
--- Enable Row Level Security (optional but recommended)
+-- Private: RLS on with NO policies and no grants for the public roles, so
+-- only the server (service role key) can read it. See "Privacy and data
+-- access" below; never add an "Allow all operations" policy.
 ALTER TABLE delivery_assignments ENABLE ROW LEVEL SECURITY;
-
--- Create a policy that allows all operations (since we have password protection)
-CREATE POLICY "Allow all operations" ON delivery_assignments
-  FOR ALL USING (true) WITH CHECK (true);
+REVOKE ALL ON delivery_assignments FROM anon, authenticated;
+REVOKE ALL ON SEQUENCE delivery_assignments_id_seq FROM anon, authenticated;
 ```
 
 ### 2. Get Your Supabase Credentials
@@ -110,6 +110,39 @@ Update the `generateDeliveryDates()` function in `app/page.js` to change the sta
 - Vanilla CSS (no framework needed)
 
 
+## Privacy and data access
+
+The app's tables (families, deliveries, pauses, kitchen days, special weeks)
+hold addresses and phone numbers, so browsers never read them with the public
+Supabase key:
+
+- **Public pages** (`/`, `/week/<slug>`) use `/api/volunteer` and
+  `/api/weeks/<slug>`: open/taken slots and counts only, never addresses,
+  phones, family numbers or volunteer names. A volunteer's name and phone are
+  stored on the server when they sign up.
+- **Organizer pages** (admin, `/kitchen`, labels, Kitchen Live, `/m/<n>` map
+  links) go through `/api/data` after the server admin login
+  (`ADMIN_PASSWORD`).
+- **The database**: the server uses `SUPABASE_SERVICE_ROLE_KEY`. The tables
+  have RLS on, no policies and no grants for anon/authenticated
+  (`supabase-migrations/2026-12-09-privacy-stage1-*.sql`). Never add an
+  "Allow all operations" policy or anon grants; a new table needs the same.
+
+Rollout order, what was exposed before, rollback and known gaps:
+[docs/privacy-stage1.md](docs/privacy-stage1.md).
+
+Local testing with made-up data, without touching any real database:
+
+```bash
+DATA_FAKE=1 ADMIN_PASSWORD=test ADMIN_SESSION_SECRET=<long> npm run dev
+```
+
+`DATA_FAKE=1` keeps everything in memory (`lib/data/fakeSeed.js`). Vercel
+Preview and Development point at the production Supabase project, so give
+them `DATA_FAKE=1` (or a separate project), never the service role key.
+`scripts/check-privacy-lockdown.mjs` proves the lockdown migration on a local
+PGlite copy of the production permissions.
+
 ## Printing delivery labels (kitchen PC)
 
 Labels are printed from `/admin/print-labels?date=YYYY-MM-DD` as ONE multi-page job
@@ -155,10 +188,10 @@ steps, stored per date in the `kitchen_days` table
 
 The big **Copy list** button copies the same text as the kitchen view's Copy
 list and sends the vans out. Any step can be marked or undone from the
-"Today's run" tracker. The page updates live (Supabase Realtime) when another
-device prints or copies; if the live connection drops it re-checks every 10
-seconds, and catches up as soon as it reconnects. `?date=YYYY-MM-DD` opens a given day. three.js loads
-only on this page.
+"Today's run" tracker. While the page is open and visible it re-checks the
+day every 10 seconds through the server, so another device's print or copy
+shows up within about 10 seconds, and at once when the page comes back into
+view. `?date=YYYY-MM-DD` opens a given day. three.js loads only on this page.
 
 ## Mail tab (`/admin` → Mail)
 

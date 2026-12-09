@@ -16,7 +16,7 @@ export function createSupabaseRunner(client) {
       if (spec.action === 'select') q = q.select(cols, { count: spec.count ? 'exact' : undefined, head: spec.head });
       else if (spec.action === 'insert') q = q.insert(spec.values);
       else if (spec.action === 'update') q = q.update(spec.values);
-      else if (spec.action === 'upsert') q = q.upsert(spec.values, { onConflict: spec.onConflict });
+      else if (spec.action === 'upsert') q = q.upsert(spec.values, { onConflict: spec.onConflict, ignoreDuplicates: spec.ignoreDuplicates });
       else if (spec.action === 'delete') q = q.delete();
       for (const [op, col, value] of spec.filters) q = q[op](col, value);
       if (spec.action !== 'select' && spec.returning) q = q.select(cols);

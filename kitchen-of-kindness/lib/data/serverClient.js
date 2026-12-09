@@ -20,7 +20,10 @@ class ServerQuery {
   }
   insert(values) { Object.assign(this.spec, { action: 'insert', values }); return this; }
   update(values) { Object.assign(this.spec, { action: 'update', values }); return this; }
-  upsert(values, opts = {}) { Object.assign(this.spec, { action: 'upsert', values, onConflict: opts.onConflict || null }); return this; }
+  upsert(values, opts = {}) {
+    Object.assign(this.spec, { action: 'upsert', values, onConflict: opts.onConflict || null, ignoreDuplicates: !!opts.ignoreDuplicates });
+    return this;
+  }
   delete() { this.spec.action = 'delete'; return this; }
   filter(op, c, v) { this.spec.filters.push([op, c, v]); return this; }
   eq(c, v) { return this.filter('eq', c, v); }

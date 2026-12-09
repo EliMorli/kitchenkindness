@@ -55,7 +55,7 @@ class Query {
     return this;
   }
   upsert(values, opts = {}) {
-    Object.assign(this.spec, { action: 'upsert', values, onConflict: opts.onConflict || null });
+    Object.assign(this.spec, { action: 'upsert', values, onConflict: opts.onConflict || null, ignoreDuplicates: !!opts.ignoreDuplicates });
     return this;
   }
   delete() {
