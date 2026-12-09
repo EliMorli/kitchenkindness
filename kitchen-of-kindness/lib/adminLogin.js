@@ -1,14 +1,16 @@
 // Browser side of the admin login: the password is checked on the server
-// (/api/admin/session), which also sets the session cookie the Mail tab needs.
-// The localStorage flag still gates the other admin pages as before.
+// (/api/admin/session), which sets the httpOnly session cookie every
+// organizer page and route checks.
 
-export const ADMIN_FLAG = 'kok_admin_authenticated';
+import { UNAUTHORIZED_EVENT } from './data/client';
 
-function setFlag() {
+// The old browser-only flag; nothing reads it now. Cleared on login.
+const OLD_FLAG = 'kok_admin_authenticated';
+function clearOldFlag() {
   try {
-    localStorage.setItem(ADMIN_FLAG, 'true');
+    localStorage.removeItem(OLD_FLAG);
   } catch {
-    // Private mode: stay logged in for this visit only.
+    // ignore
   }
 }
 
@@ -26,7 +28,7 @@ export async function loginAdmin(password) {
     return { ok: false, error: 'No connection. Check the internet and try again.' };
   }
   if (res.ok) {
-    setFlag();
+    clearOldFlag();
     return { ok: true };
   }
   if (res.status === 503) {
@@ -52,10 +54,13 @@ export async function serverSession() {
   }
 }
 
+// Logs this browser out; every organizer screen on the page goes back to
+// its login form (they listen for UNAUTHORIZED_EVENT).
 export async function logoutAdminServer() {
   try {
     await fetch('/api/admin/session', { method: 'DELETE', credentials: 'same-origin' });
   } catch {
     // ignore
   }
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
 }

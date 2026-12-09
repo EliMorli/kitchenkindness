@@ -1,18 +1,29 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
-import { supabase } from '../lib/supabase';
-import { computeGroups, groupBadge } from '../lib/groups';
-import { formatAddress, formatNote } from '../lib/format';
-import { attachPauses, isDayPaused } from '../lib/pauses';
-import { toDateStr } from '../lib/weeks';
-import { onSchedule } from '../lib/day';
+// Public volunteer sign-up page. Everything comes from /api/volunteer, which
+// shows each delivery only as open/taken/delivered with its group number and
+// city/area: no addresses, phones, family numbers or volunteer names. After
+// signing up, the coordinator sends each driver their addresses in WhatsApp.
+//
+// Claiming a slot returns a token, kept on this device in localStorage
+// ('kok_claims'); a slot is "yours" when you hold its token, and only the
+// token can cancel it or mark it delivered.
 
-// Families are loaded from Supabase - empty fallback if database is unavailable
-const fallbackFamilies = [];
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { groupBadge } from '../lib/groups';
+import { parseDate, toDateStr } from '../lib/weeks';
 
 const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+const SEASON_START = new Date(2026, 0, 25);
+const SEASON_END = new Date(2026, 5, 30);
+const MAX_RANGE_DAYS = 400; // the most /api/volunteer serves at once
+const AHEAD_DAYS = 120; // sign-up opens this many days ahead (checked on the server too)
+const CLAIMS_KEY = 'kok_claims';
+const DAY_MS = 24 * 60 * 60 * 1000;
+const NO_TOTALS = { total: 0, filled: 0, delivered: 0, open: 0 };
+const WHATSAPP_NOTE = 'The coordinator will send you the address in WhatsApp.';
 
 // Generate dates from Jan 25 to Jun 30, 2026 (Sun-Thu only)
 const generateDeliveryDates = () => {
@@ -45,10 +56,78 @@ const getInitialDate = () => {
   return nextSunday;
 };
 
+const addDays = (date, n) => {
+  const d = new Date(date);
+  d.setDate(d.getDate() + n);
+  return d;
+};
+const daysFrom = (a, b) => Math.round((parseDate(b) - parseDate(a)) / DAY_MS);
+
+// One request for everything on screen: the season (for the totals) plus the
+// day and week shown. Past the API's limit, what's on screen wins.
+function rangeFor(day, weekStart) {
+  const span = dates => {
+    const strs = dates.map(toDateStr).sort();
+    return { from: strs[0], to: strs[strs.length - 1] };
+  };
+  const shown = [day, weekStart, addDays(weekStart, 6)];
+  const all = span([...shown, SEASON_START, SEASON_END]);
+  return daysFrom(all.from, all.to) + 1 <= MAX_RANGE_DAYS ? all : span(shown);
+}
+
+// Deliveries can be marked delivered on the day or after, not ahead.
+const isFutureDay = date => daysFrom(toDateStr(new Date()), toDateStr(date)) > 0;
+
+// 'open', 'closed' (the day has passed) or 'later' (not open yet).
+function signUpWindow(date) {
+  const ahead = daysFrom(toDateStr(new Date()), toDateStr(date));
+  return ahead < 0 ? 'closed' : ahead > AHEAD_DAYS ? 'later' : 'open';
+}
+
+// Your claims on this device: { 'YYYY-MM-DD|slotId': token }.
+function readClaims() {
+  try {
+    const v = JSON.parse(localStorage.getItem(CLAIMS_KEY) || '{}');
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeClaims(claims) {
+  try {
+    localStorage.setItem(CLAIMS_KEY, JSON.stringify(claims));
+  } catch {
+    // Private mode: the claim still counts, but can't be changed from here later.
+  }
+}
+
+const claimKey = (dateStr, slotId) => `${dateStr}|${slotId}`;
+
+// GET (no body) or POST to /api/volunteer...; always { status, ...json }.
+async function api(path, body) {
+  const init = body
+    ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+    : {};
+  try {
+    const res = await fetch(`/api/volunteer${path}`, { ...init, cache: 'no-store', credentials: 'same-origin' });
+    const data = await res.json().catch(() => ({}));
+    return { ...data, status: res.status };
+  } catch {
+    return { status: 0, error: 'network', message: 'No connection. Check the internet and try again.' };
+  }
+}
+
+// Group badge for a public slot (pickup slots come with area 'Pickup').
+const slotBadge = slot => groupBadge(slot.group, { address: slot.area });
+// The slot's coarse label: its city or area. The address comes in WhatsApp.
+const slotPlace = slot => (slot.area === 'Pickup' ? 'Pickup at the kitchen' : slot.area || 'Delivery');
+
 export default function Home() {
   const [loading, setLoading] = useState(true);
-  const [families, setFamilies] = useState(fallbackFamilies);
-  const [assignments, setAssignments] = useState({});
+  const [loadError, setLoadError] = useState('');
+  const [sheet, setSheet] = useState({ days: {} });
+  const [claims, setClaims] = useState({});
   const [viewMode, setViewMode] = useState('today'); // 'today' or 'week'
   const [currentDate, setCurrentDate] = useState(getInitialDate());
   const [currentWeekStart, setCurrentWeekStart] = useState(() => {
@@ -58,19 +137,30 @@ export default function Home() {
     return sunday;
   });
   const [showSignupModal, setShowSignupModal] = useState(false);
-  const [selectedDate, setSelectedDate] = useState(null);
-  const [selectedFamily, setSelectedFamily] = useState(null);
+  const [showDetailsModal, setShowDetailsModal] = useState(false);
+  const [selected, setSelected] = useState(null); // { date, id }
   const [volunteerName, setVolunteerName] = useState('');
   const [volunteerPhone, setVolunteerPhone] = useState('');
-  const [showDetailsModal, setShowDetailsModal] = useState(false);
-  const [selectedAssignment, setSelectedAssignment] = useState(null);
+  const [formError, setFormError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState(null); // { text, warn }
 
-  // Load saved volunteer info
+  // Load saved volunteer info, and this device's claims (dropping old ones)
   useEffect(() => {
-    const savedName = localStorage.getItem('kok_volunteer_name');
-    const savedPhone = localStorage.getItem('kok_volunteer_phone');
-    if (savedName) setVolunteerName(savedName);
-    if (savedPhone) setVolunteerPhone(savedPhone);
+    try {
+      const savedName = localStorage.getItem('kok_volunteer_name');
+      const savedPhone = localStorage.getItem('kok_volunteer_phone');
+      if (savedName) setVolunteerName(savedName);
+      if (savedPhone) setVolunteerPhone(savedPhone);
+    } catch {
+      // Private mode: nothing saved.
+    }
+    const cutoff = toDateStr(addDays(new Date(), -60));
+    const kept = Object.fromEntries(
+      Object.entries(readClaims()).filter(([k, v]) => typeof v === 'string' && k.slice(0, 10) >= cutoff)
+    );
+    writeClaims(kept);
+    setClaims(kept);
   }, []);
 
   // Deep link from the kitchen's WhatsApp checklist: /?date=YYYY-MM-DD opens
@@ -89,179 +179,151 @@ export default function Home() {
     setViewMode('today');
   }, []);
 
-  // Load families and assignments from Supabase
   useEffect(() => {
-    loadFamilies();
-    loadAssignments();
-  }, []);
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 5000);
+    return () => clearTimeout(t);
+  }, [toast]);
 
-  const loadFamilies = async () => {
-    if (!supabase) return;
-    try {
-      const { data, error } = await supabase
-        .from('families')
-        .select('*')
-        .eq('active', true)
-        .order('family_id', { ascending: true });
+  const showToast = (text, warn = false) => setToast({ text, warn });
 
-      if (error) {
-        console.log('Families table not found, using fallback data');
-        return;
-      }
-
-      if (data && data.length > 0) {
-        const withPauses = await attachPauses(supabase, data);
-        const formattedFamilies = withPauses.map(f => ({
-          id: f.family_id,
-          family_id: f.family_id,
-          address: f.address,
-          instructions: f.instructions || 'Leave at door',
-          contact: f.contact || '',
-          delivery_days: f.delivery_days || ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'],
-          unit: f.unit || '',
-          latitude: f.latitude ?? null,
-          longitude: f.longitude ?? null,
-          pauses: f.pauses || []
-        }));
-        setFamilies(formattedFamilies);
-      }
-    } catch (error) {
-      console.error('Error loading families:', error);
-    }
-  };
-
-  const loadAssignments = async () => {
-    if (!supabase) { setLoading(false); return; }
-    setLoading(true);
-    try {
-      const { data, error } = await supabase
-        .from('delivery_assignments')
-        .select('*')
-        .is('cancelled_at', null);
-
-      if (error) throw error;
-
-      const assignmentMap = {};
-      data?.forEach(item => {
-        assignmentMap[item.slot_key] = {
-          volunteer: item.volunteer_name,
-          phone: item.volunteer_phone || '',
-          signedUpAt: item.created_at,
-          deliveredAt: item.delivered_at || null
-        };
-      });
-      setAssignments(assignmentMap);
-    } catch (error) {
-      console.error('Error loading assignments:', error);
+  // Load the sheet. Only the newest request counts, so a slow older answer
+  // can't undo a sign-up made meanwhile.
+  const range = useMemo(() => rangeFor(currentDate, currentWeekStart), [currentDate, currentWeekStart]);
+  const loadSeq = useRef(0);
+  const loadSheet = useCallback(async () => {
+    const seq = ++loadSeq.current;
+    const r = await api(`?from=${range.from}&to=${range.to}`);
+    if (seq !== loadSeq.current) return;
+    if (r.status === 200 && Array.isArray(r.days)) {
+      setSheet({ days: Object.fromEntries(r.days.map(d => [d.date, d])) });
+      setLoadError('');
+    } else {
+      setLoadError(r.message || 'Could not load the schedule. Please try again.');
     }
     setLoading(false);
-  };
+  }, [range.from, range.to]);
 
-  const getAssignmentKey = (date, familyId) => {
-    return `${date.toISOString().split('T')[0]}-${familyId}`;
-  };
+  useEffect(() => {
+    loadSheet();
+  }, [loadSheet]);
 
-  const handleSlotClick = (date, family) => {
-    setSelectedDate(date);
-    setSelectedFamily(family);
+  // Change this device's claims, merged with what's stored (another tab may
+  // have signed up meanwhile).
+  const changeClaims = change => {
+    const next = change(readClaims());
+    writeClaims(next);
+    setClaims(next);
+  };
+  const dropClaim = key =>
+    changeClaims(c => {
+      const next = { ...c };
+      delete next[key];
+      return next;
+    });
+
+  // Show a change right away; the reload that follows confirms it.
+  const patchSlot = (dateStr, id, patch) =>
+    setSheet(prev => {
+      const day = prev.days[dateStr];
+      if (!day) return prev;
+      const slots = day.slots.map(s => (s.id === id ? { ...s, ...patch } : s));
+      const filled = slots.filter(s => s.taken).length;
+      const totals = { total: slots.length, filled, delivered: slots.filter(s => s.delivered).length, open: slots.length - filled };
+      return { ...prev, days: { ...prev.days, [dateStr]: { ...day, slots, totals } } };
+    });
+
+  const getSlotsForDate = date => sheet.days[toDateStr(date)]?.slots || [];
+  const getStatsForDate = date => sheet.days[toDateStr(date)]?.totals || NO_TOTALS;
+  const isMine = (date, slot) => slot.taken && !!claims[claimKey(toDateStr(date), slot.id)];
+
+  const selectedSlot = selected ? getSlotsForDate(selected.date).find(s => s.id === selected.id) : null;
+
+  const handleSlotClick = (date, slot) => {
+    if (slot.taken) {
+      setSelected({ date, id: slot.id });
+      setShowDetailsModal(true);
+      return;
+    }
+    const when = signUpWindow(date);
+    if (when === 'closed') return showToast('Sign-up for this day is closed.', true);
+    if (when === 'later') return showToast(`Sign-up opens ${AHEAD_DAYS} days ahead. Please pick an earlier day.`, true);
+    setSelected({ date, id: slot.id });
+    setFormError('');
     setShowSignupModal(true);
   };
 
-  const handleTakenSlotClick = (date, family, assignment) => {
-    setSelectedDate(date);
-    setSelectedFamily(family);
-    setSelectedAssignment(assignment);
-    setShowDetailsModal(true);
-  };
-
-  const handleMarkDelivered = async () => {
-    if (!supabase) return;
-    const key = getAssignmentKey(selectedDate, selectedFamily.id);
-
-    try {
-      const { error } = await supabase
-        .from('delivery_assignments')
-        .update({ delivered_at: new Date().toISOString() })
-        .eq('slot_key', key);
-
-      if (error) throw error;
-
-      setAssignments(prev => ({
-        ...prev,
-        [key]: {
-          ...prev[key],
-          deliveredAt: new Date().toISOString()
-        }
-      }));
-
-      setShowDetailsModal(false);
-    } catch (error) {
-      console.error('Error marking as delivered:', error);
-      alert('Error marking as delivered. Please try again.');
-    }
-  };
-
   const handleSignup = async () => {
-    if (!volunteerName.trim() || !volunteerPhone.trim() || !supabase) return;
-
-    const key = getAssignmentKey(selectedDate, selectedFamily.id);
-
-    try {
-      const { error } = await supabase
-        .from('delivery_assignments')
-        .upsert({
-          slot_key: key,
-          delivery_date: selectedDate.toISOString().split('T')[0],
-          family_id: selectedFamily.id,
-          volunteer_name: volunteerName.trim(),
-          volunteer_phone: volunteerPhone.trim(),
-          cancelled_at: null,
-          delivered_at: null
-        }, { onConflict: 'slot_key' });
-
-      if (error) throw error;
-
-      setAssignments(prev => ({
-        ...prev,
-        [key]: {
-          volunteer: volunteerName.trim(),
-          phone: volunteerPhone.trim(),
-          signedUpAt: new Date().toISOString()
-        }
-      }));
-
-      // Remember volunteer info for next time
-      localStorage.setItem('kok_volunteer_name', volunteerName.trim());
-      localStorage.setItem('kok_volunteer_phone', volunteerPhone.trim());
-
-      setShowSignupModal(false);
-    } catch (error) {
-      console.error('Error signing up:', error);
-      alert('Error signing up. Please try again.');
+    const name = volunteerName.trim();
+    const phone = volunteerPhone.trim();
+    if (!name || !phone) {
+      setFormError('Please enter your name and phone number.');
+      return;
     }
+    if (busy || !selected) return;
+    const dateStr = toDateStr(selected.date);
+    const slotId = selected.id;
+    setBusy(true);
+    setFormError('');
+    const r = await api('/claim', { date: dateStr, slot: slotId, name, phone });
+    setBusy(false);
+
+    if (r.status === 200 && r.token) {
+      changeClaims(c => ({ ...c, [claimKey(dateStr, slotId)]: r.token }));
+      // Remember volunteer info for next time
+      try {
+        localStorage.setItem('kok_volunteer_name', name);
+        localStorage.setItem('kok_volunteer_phone', phone);
+      } catch {
+        // Private mode: nothing to remember.
+      }
+      patchSlot(dateStr, slotId, { taken: true, delivered: false });
+      setShowSignupModal(false);
+      showToast(`You're signed up, thank you! 💛 ${WHATSAPP_NOTE}`);
+      loadSheet();
+      return;
+    }
+    if (r.status === 409 || r.status === 404) {
+      // Someone just took it, or it left the list: show the latest sheet.
+      setShowSignupModal(false);
+      showToast(r.message || 'Someone just signed up for this delivery. Please pick another one.', true);
+      loadSheet();
+      return;
+    }
+    setFormError(r.message || 'Error signing up. Please try again.');
   };
 
-  const handleRemoveSignup = async (date, familyId) => {
-    if (!supabase) return;
-    const key = getAssignmentKey(date, familyId);
+  // Cancel or mark delivered: only with this device's token for the slot.
+  const changeOwn = async (date, slot, action) => {
+    const dateStr = toDateStr(date);
+    const key = claimKey(dateStr, slot.id);
+    const token = claims[key];
+    if (!token || busy) return;
+    setBusy(true);
+    const r = await api(`/${action}`, { date: dateStr, slot: slot.id, token });
+    setBusy(false);
 
-    try {
-      const { error } = await supabase
-        .from('delivery_assignments')
-        .update({ cancelled_at: new Date().toISOString() })
-        .eq('slot_key', key);
-
-      if (error) throw error;
-
-      setAssignments(prev => {
-        const newAssignments = { ...prev };
-        delete newAssignments[key];
-        return newAssignments;
-      });
-    } catch (error) {
-      console.error('Error removing signup:', error);
-      alert('Error removing signup. Please try again.');
+    if (r.status === 200) {
+      if (action === 'cancel') {
+        dropClaim(key);
+        patchSlot(dateStr, slot.id, { taken: false, delivered: false });
+        showToast('Your sign-up is cancelled. Thank you for letting us know!');
+      } else {
+        patchSlot(dateStr, slot.id, { delivered: true });
+        showToast('Delivered. Thank you so much! ✅');
+      }
+      setShowDetailsModal(false);
+      loadSheet();
+      return;
     }
+    if (r.status === 403) {
+      // Not this device's claim anymore (e.g. the coordinator changed it).
+      dropClaim(key);
+      setShowDetailsModal(false);
+      loadSheet();
+    }
+    if (r.status === 409) loadSheet();
+    showToast(r.message || 'Something went wrong. Please try again.', true);
   };
 
   const getWeekDates = () => {
@@ -317,61 +379,86 @@ export default function Home() {
     return date.toDateString() === today.toDateString();
   };
 
-  const isOwnSignup = (assignment) => {
-    const savedName = localStorage.getItem('kok_volunteer_name');
-    if (!savedName || !assignment) return false;
-    return assignment.volunteer.trim().toLowerCase() === savedName.trim().toLowerCase();
-  };
-
-  const getFamiliesForDate = (date) => {
-    const dayName = dayNames[date.getDay()];
-    const dateStr = toDateStr(date);
-    const list = families.filter(f => onSchedule(f, dayName, dateStr) && !isDayPaused(f, dateStr));
-    const groups = computeGroups(list);
-    return list
-      .map(f => ({ ...f, group: groups.get(f.family_id) ?? null }))
-      .sort((a, b) => {
-        const ag = a.group ?? Infinity;
-        const bg = b.group ?? Infinity;
-        if (ag !== bg) return ag - bg;
-        return Number(a.family_id) - Number(b.family_id);
-      });
-  };
-
-  // Stats for a specific date
-  const getStatsForDate = (date) => {
-    const familiesForDate = getFamiliesForDate(date);
-    const dateStr = date.toISOString().split('T')[0];
-    let filled = 0;
-    let delivered = 0;
-
-    familiesForDate.forEach(family => {
-      const key = `${dateStr}-${family.id}`;
-      if (assignments[key]) {
-        filled++;
-        if (assignments[key].deliveredAt) delivered++;
-      }
-    });
-
-    return {
-      total: familiesForDate.length,
-      filled,
-      delivered,
-      open: familiesForDate.length - filled
-    };
-  };
-
+  // Season totals (the week view's stats bar)
   const getStats = () => {
     let totalSlots = 0;
+    let filledSlots = 0;
+    let delivered = 0;
     deliveryDates.forEach(date => {
-      totalSlots += getFamiliesForDate(date).length;
+      const t = getStatsForDate(date);
+      totalSlots += t.total;
+      filledSlots += t.filled;
+      delivered += t.delivered;
     });
-    const filledSlots = Object.keys(assignments).length;
-    const volunteerCounts = {};
-    Object.values(assignments).forEach(a => {
-      volunteerCounts[a.volunteer] = (volunteerCounts[a.volunteer] || 0) + 1;
-    });
-    return { totalSlots, filledSlots, volunteerCounts };
+    return { totalSlots, filledSlots, delivered };
+  };
+
+  // One slot card: group badge + area + Open / Taken / Delivered / Yours.
+  const renderSlot = (date, slot, large) => {
+    const mine = isMine(date, slot);
+    const badge = slotBadge(slot);
+    const state = slot.delivered ? 'slot-delivered' : slot.taken ? 'slot-taken' : 'slot-open';
+    return (
+      <div
+        key={slot.id}
+        className={`slot ${large ? 'slot-large ' : ''}${state}${mine ? ' slot-mine' : ''}`}
+        onClick={() => handleSlotClick(date, slot)}
+      >
+        <div className="slot-main">
+          <div className="slot-family">
+            {slotPlace(slot)}
+            <span className={badge.className}>{badge.text}</span>
+          </div>
+        </div>
+        {!slot.taken ? (
+          <div className="slot-volunteer">
+            <span className="open-badge">{signUpWindow(date) === 'open' ? 'OPEN - Click to sign up' : 'OPEN'}</span>
+          </div>
+        ) : mine ? (
+          <>
+            <div className="slot-volunteer">
+              <div className="volunteer-info">
+                <span className="volunteer-name">{slot.delivered ? '✅' : '⭐'} Yours</span>
+                {slot.delivered && <span className="delivered-badge">DELIVERED</span>}
+              </div>
+              {!slot.delivered && (
+                <div className="slot-actions">
+                  {!isFutureDay(date) && (
+                    <button
+                      className="deliver-btn"
+                      disabled={busy}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        changeOwn(date, slot, 'delivered');
+                      }}
+                    >
+                      ✓ Mark delivered
+                    </button>
+                  )}
+                  <button
+                    className="remove-btn"
+                    disabled={busy}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      changeOwn(date, slot, 'cancel');
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
+            </div>
+            {!slot.delivered && <div className="slot-note">📱 {WHATSAPP_NOTE}</div>}
+          </>
+        ) : (
+          <div className="slot-volunteer">
+            <div className="volunteer-info">
+              <span className="volunteer-name">{slot.delivered ? '✅ Delivered' : '✓ Taken'}</span>
+            </div>
+          </div>
+        )}
+      </div>
+    );
   };
 
   // Loading Screen
@@ -386,6 +473,7 @@ export default function Home() {
 
   const stats = getStats();
   const todayStats = getStatsForDate(currentDate);
+  const selectedMine = selectedSlot ? isMine(selected.date, selectedSlot) : false;
 
   return (
     <>
@@ -393,6 +481,19 @@ export default function Home() {
         <h1>🍲 Kitchen of Kindness</h1>
         <p>Volunteer Delivery Sign-Up</p>
       </header>
+
+      {toast && (
+        <div className={`wk-toast vol-toast${toast.warn ? ' warn' : ''}`} role="status">
+          {toast.text}
+        </div>
+      )}
+
+      {loadError && (
+        <div className="vol-error" role="alert">
+          <span>{loadError}</span>
+          <button onClick={loadSheet}>Try again</button>
+        </div>
+      )}
 
       {/* View Toggle */}
       <div className="view-toggle">
@@ -453,54 +554,7 @@ export default function Home() {
 
             {/* Single Day Slots */}
             <div className="today-slots">
-              {getFamiliesForDate(currentDate).map(family => {
-                const key = getAssignmentKey(currentDate, family.id);
-                const assignment = assignments[key];
-
-                return (
-                  <div
-                    key={family.id}
-                    className={`slot slot-large ${assignment ? (assignment.deliveredAt ? 'slot-delivered' : 'slot-taken') : 'slot-open'}`}
-                    onClick={() => assignment ? handleTakenSlotClick(currentDate, family, assignment) : handleSlotClick(currentDate, family)}
-                  >
-                    <div className="slot-main">
-                      <div className="slot-family">
-                        Family #{family.id}
-                        <span className={groupBadge(family.group, family).className}>{groupBadge(family.group, family).text}</span>
-                      </div>
-                      <div className="slot-address">{formatAddress(family.address, family.unit)}</div>
-                      <div className="slot-meta">
-                        <span>📋 {formatNote(family.instructions)}</span>
-                        {family.contact && <span>📞 {family.contact}</span>}
-                      </div>
-                    </div>
-                    {assignment ? (
-                      <div className="slot-volunteer">
-                        <div className="volunteer-info">
-                          <span className="volunteer-name">{assignment.deliveredAt ? '✅' : '✓'} {assignment.volunteer}</span>
-                          {assignment.phone && <span className="volunteer-phone">📞 {assignment.phone}</span>}
-                          {assignment.deliveredAt && <span className="delivered-badge">DELIVERED</span>}
-                        </div>
-                        {isOwnSignup(assignment) && !assignment.deliveredAt && (
-                          <button
-                            className="remove-btn"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleRemoveSignup(currentDate, family.id);
-                            }}
-                          >
-                            Remove
-                          </button>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="slot-volunteer">
-                        <span className="open-badge">OPEN - Click to sign up</span>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+              {getSlotsForDate(currentDate).map(slot => renderSlot(currentDate, slot, true))}
             </div>
           </div>
         </>
@@ -519,12 +573,8 @@ export default function Home() {
               <div className="stat-label">Slots Open</div>
             </div>
             <div className="stat">
-              <div className="stat-value">{Object.keys(stats.volunteerCounts).length}</div>
-              <div className="stat-label">Volunteers</div>
-            </div>
-            <div className="stat">
-              <div className="stat-value">{families.length}</div>
-              <div className="stat-label">Families</div>
+              <div className="stat-value">{stats.delivered}</div>
+              <div className="stat-label">Delivered</div>
             </div>
           </div>
 
@@ -558,75 +608,25 @@ export default function Home() {
                     <div className="day-date">{formatDate(date)}, {date.getFullYear()}</div>
                   </div>
                   <div className="slots-container">
-                    {getFamiliesForDate(date).map(family => {
-                      const key = getAssignmentKey(date, family.id);
-                      const assignment = assignments[key];
-
-                      return (
-                        <div
-                          key={family.id}
-                          className={`slot ${assignment ? (assignment.deliveredAt ? 'slot-delivered' : 'slot-taken') : 'slot-open'}`}
-                          onClick={() => assignment ? handleTakenSlotClick(date, family, assignment) : handleSlotClick(date, family)}
-                        >
-                          <div className="slot-family">
-                            Family #{family.id}
-                            <span className={groupBadge(family.group, family).className}>{groupBadge(family.group, family).text}</span>
-                          </div>
-                          <div className="slot-address">{formatAddress(family.address, family.unit)}</div>
-                          <div className="slot-meta">
-                            <span>📋 {formatNote(family.instructions)}</span>
-                          </div>
-                          {assignment ? (
-                            <div className="slot-volunteer">
-                              <div className="volunteer-info">
-                                <span className="volunteer-name">{assignment.deliveredAt ? '✅' : '✓'} {assignment.volunteer}</span>
-                                {assignment.phone && <span className="volunteer-phone">📞 {assignment.phone}</span>}
-                                {assignment.deliveredAt && <span className="delivered-badge">DELIVERED</span>}
-                              </div>
-                              {isOwnSignup(assignment) && !assignment.deliveredAt && (
-                                <button
-                                  className="remove-btn"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleRemoveSignup(date, family.id);
-                                  }}
-                                >
-                                  Remove
-                                </button>
-                              )}
-                            </div>
-                          ) : (
-                            <div className="slot-volunteer">
-                              <span className="open-badge">OPEN - Click to sign up</span>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
+                    {getSlotsForDate(date).map(slot => renderSlot(date, slot, false))}
                   </div>
                 </div>
               ))}
             </div>
 
-            {Object.keys(stats.volunteerCounts).length > 0 && (
+            {stats.filledSlots > 0 && (
               <div className="leaderboard">
                 <h3>🙌 Our Amazing Volunteers</h3>
-                <div className="volunteer-list">
-                  {Object.entries(stats.volunteerCounts)
-                    .sort((a, b) => b[1] - a[1])
-                    .map(([name, count]) => (
-                      <div className="volunteer-chip" key={name}>
-                        {name}: <strong>{count} delivery{count > 1 ? 'ies' : ''}</strong>
-                      </div>
-                    ))}
-                </div>
+                <p>
+                  <strong>{stats.filledSlots}</strong> deliver{stats.filledSlots === 1 ? 'y' : 'ies'} signed up. Thank you!
+                </p>
               </div>
             )}
           </div>
         </>
       )}
 
-      {showSignupModal && (
+      {showSignupModal && selectedSlot && (
         <div className="modal-overlay" onClick={() => setShowSignupModal(false)}>
           <div className="modal" onClick={e => e.stopPropagation()}>
             <h2>Sign Up for Delivery</h2>
@@ -636,36 +636,25 @@ export default function Home() {
               <div className="modal-info-row">
                 <span className="modal-info-label">Date</span>
                 <span className="modal-info-value">
-                  {dayNames[selectedDate.getDay()]}, {formatDate(selectedDate)}
+                  {dayNames[selected.date.getDay()]}, {formatDate(selected.date)}
                 </span>
               </div>
               <div className="modal-info-row">
-                <span className="modal-info-label">Family</span>
+                <span className="modal-info-label">Delivery</span>
                 <span className="modal-info-value">
-                  #{selectedFamily.id}
-                  <span className={groupBadge(selectedFamily.group, selectedFamily).className}>{groupBadge(selectedFamily.group, selectedFamily).text}</span>
+                  {slotPlace(selectedSlot)}
+                  <span className={slotBadge(selectedSlot).className}>{slotBadge(selectedSlot).text}</span>
                 </span>
               </div>
-              <div className="modal-info-row">
-                <span className="modal-info-label">Address</span>
-                <span className="modal-info-value">{formatAddress(selectedFamily.address, selectedFamily.unit)}</span>
-              </div>
-              <div className="modal-info-row">
-                <span className="modal-info-label">Instructions</span>
-                <span className="modal-info-value">{formatNote(selectedFamily.instructions)}</span>
-              </div>
-              {selectedFamily.contact && (
-                <div className="modal-info-row">
-                  <span className="modal-info-label">Contact</span>
-                  <span className="modal-info-value">{selectedFamily.contact}</span>
-                </div>
-              )}
             </div>
+
+            <p className="slot-note">📱 After you sign up, the coordinator will send you the address in WhatsApp.</p>
 
             <input
               type="text"
               placeholder="Enter your name"
               value={volunteerName}
+              maxLength={80}
               onChange={(e) => setVolunteerName(e.target.value)}
               autoFocus
             />
@@ -674,85 +663,84 @@ export default function Home() {
               type="tel"
               placeholder="Enter your phone number"
               value={volunteerPhone}
+              maxLength={30}
               onChange={(e) => setVolunteerPhone(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleSignup()}
             />
+
+            {formError && <p className="password-error">{formError}</p>}
 
             <div className="modal-buttons">
               <button className="btn-secondary" onClick={() => setShowSignupModal(false)}>
                 Cancel
               </button>
-              <button className="btn-primary" onClick={handleSignup}>
-                Sign Up
+              <button className="btn-primary" onClick={handleSignup} disabled={busy}>
+                {busy ? 'Signing up…' : 'Sign Up'}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {showDetailsModal && selectedAssignment && (
+      {showDetailsModal && selectedSlot && (
         <div className="modal-overlay" onClick={() => setShowDetailsModal(false)}>
           <div className="modal" onClick={e => e.stopPropagation()}>
-            <h2>Delivery Details</h2>
+            <h2>{selectedMine ? 'Your Delivery' : 'Delivery Details'}</h2>
             <p className="modal-subtitle">
-              {selectedAssignment.deliveredAt ? 'This delivery is complete! ✅' : 'Ready to deliver? 🚗'}
+              {selectedSlot.delivered
+                ? 'This delivery is complete! ✅'
+                : selectedMine
+                  ? 'Thank you for signing up! 💛'
+                  : 'A volunteer is already taking this one. Thank you! 🙌'}
             </p>
 
             <div className="modal-info">
               <div className="modal-info-row">
                 <span className="modal-info-label">Date</span>
                 <span className="modal-info-value">
-                  {dayNames[selectedDate.getDay()]}, {formatDate(selectedDate)}
+                  {dayNames[selected.date.getDay()]}, {formatDate(selected.date)}
                 </span>
               </div>
               <div className="modal-info-row">
-                <span className="modal-info-label">Family</span>
-                <span className="modal-info-value">#{selectedFamily.id}</span>
+                <span className="modal-info-label">Delivery</span>
+                <span className="modal-info-value">
+                  {slotPlace(selectedSlot)}
+                  <span className={slotBadge(selectedSlot).className}>{slotBadge(selectedSlot).text}</span>
+                </span>
               </div>
               <div className="modal-info-row">
-                <span className="modal-info-label">Address</span>
-                <span className="modal-info-value">{formatAddress(selectedFamily.address, selectedFamily.unit)}</span>
+                <span className="modal-info-label">Status</span>
+                <span className="modal-info-value">
+                  {selectedSlot.delivered ? 'Delivered' : selectedMine ? 'Yours' : 'Taken'}
+                </span>
               </div>
-              <div className="modal-info-row">
-                <span className="modal-info-label">Instructions</span>
-                <span className="modal-info-value">{formatNote(selectedFamily.instructions)}</span>
-              </div>
-              {selectedFamily.contact && (
-                <div className="modal-info-row">
-                  <span className="modal-info-label">Family Contact</span>
-                  <span className="modal-info-value">{selectedFamily.contact}</span>
-                </div>
-              )}
-              <div className="modal-info-row">
-                <span className="modal-info-label">Volunteer</span>
-                <span className="modal-info-value">{selectedAssignment.volunteer}</span>
-              </div>
-              {selectedAssignment.phone && (
-                <div className="modal-info-row">
-                  <span className="modal-info-label">Volunteer Phone</span>
-                  <span className="modal-info-value">{selectedAssignment.phone}</span>
-                </div>
-              )}
-              {selectedAssignment.deliveredAt && (
-                <div className="modal-info-row">
-                  <span className="modal-info-label">Delivered At</span>
-                  <span className="modal-info-value">
-                    {new Date(selectedAssignment.deliveredAt).toLocaleString()}
-                  </span>
-                </div>
-              )}
             </div>
+
+            {selectedMine && !selectedSlot.delivered && <p className="slot-note">📱 {WHATSAPP_NOTE}</p>}
 
             <div className="modal-buttons">
               <button className="btn-secondary" onClick={() => setShowDetailsModal(false)}>
                 Close
               </button>
-              {!selectedAssignment.deliveredAt && (
-                <button className="btn-primary btn-delivered" onClick={handleMarkDelivered}>
+              {selectedMine && !selectedSlot.delivered && !isFutureDay(selected.date) && (
+                <button
+                  className="btn-primary btn-delivered"
+                  disabled={busy}
+                  onClick={() => changeOwn(selected.date, selectedSlot, 'delivered')}
+                >
                   ✓ Mark as Delivered
                 </button>
               )}
             </div>
+            {selectedMine && !selectedSlot.delivered && (
+              <button
+                className="remove-btn modal-cancel-claim"
+                disabled={busy}
+                onClick={() => changeOwn(selected.date, selectedSlot, 'cancel')}
+              >
+                Cancel my sign-up
+              </button>
+            )}
           </div>
         </div>
       )}

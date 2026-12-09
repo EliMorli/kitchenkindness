@@ -5,9 +5,12 @@
 // cooking -> packing (labels printed) -> delivering (list copied to the
 // volunteers' WhatsApp group) -> delivered. Printing and copying record the
 // steps by themselves (from any device); the admin can mark or undo a step.
+// Data goes through /api/data (admin login checked on the server); there is
+// no live connection, so the page re-checks the day every few seconds.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { supabase } from '../../../lib/supabase';
+import { organizerDb } from '../../../lib/data/client';
+import OrganizerGate from '../../OrganizerGate';
 import { attachPauses } from '../../../lib/pauses';
 import { loadSpecialOrdersForDate, longDate, parseDate, todayStr, orderTitle } from '../../../lib/weeks';
 import { buildDay, defaultKitchenDate, stepKitchenDate } from '../../../lib/day';
@@ -17,12 +20,13 @@ import {
 } from '../../../lib/kitchenDays';
 import { groupColor } from '../../../lib/groups';
 import { addressArea } from '../../../lib/format';
-import { loginAdmin } from '../../../lib/adminLogin';
 
 const OTHER_COLOR = '#94a3b8';
 const BOX_COLOR = '#f59e0b';
 const PICKUP_COLOR = '#57534e';
 const STATUS_ICON = ['\u{1F373}', '\u{1F6CD}️', '\u{1F690}', '✅'];
+// How often the open page re-checks the day (only while it's visible).
+const POLL_MS = 10000;
 
 // What loadDate's reads return when they fail (a failed read is not "no data").
 const FAILED = Symbol('failed');
@@ -113,10 +117,20 @@ function Kpi({ icon, value, label, sub }) {
   );
 }
 
+// The page reads every family's record, so it needs the admin login (checked
+// on the server). Data loads only after it.
 export default function KitchenLivePage() {
-  const [authed, setAuthed] = useState(null);
-  const [password, setPassword] = useState('');
-  const [passwordError, setPasswordError] = useState('');
+  useEffect(() => {
+    document.title = 'Kitchen Live · Kitchen of Kindness';
+  }, []);
+  return (
+    <OrganizerGate title="Kitchen Live">
+      <KitchenLive />
+    </OrganizerGate>
+  );
+}
+
+function KitchenLive() {
   const [dateStr, setDateStr] = useState(null);
   const [families, setFamilies] = useState(null);
   const [specialWeeks, setSpecialWeeks] = useState([]);
@@ -134,25 +148,19 @@ export default function KitchenLivePage() {
   const modelSig = useRef('');
   const dateRef = useRef(null);
   const toastTimer = useRef(null);
-  // Saves in flight per date, and a counter bumped by every local change or
-  // live event to the row: a read sent before either one is stale and gets
-  // dropped, and a read of a date with a save in flight waits for its read-back.
+  // Saves in flight per date, and a counter bumped by every local change to
+  // the row: a read sent before one is stale and gets dropped, and a read of a
+  // date with a save in flight waits for its read-back.
   const saving = useRef({});
   const busy = d => (saving.current[d] || 0) > 0;
   const rowVer = useRef(0);
   // True while the page shows the default day (no ?date=, no arrows used), so
   // a phone left open overnight moves on to the new day.
   const autoDate = useRef(true);
-  // Special orders failed to load for this date: the backup poll retries them.
+  // Special orders failed to load for this date: the poll retries them.
   const weeksFailed = useRef(false);
 
   useEffect(() => {
-    document.title = 'Kitchen Live · Kitchen of Kindness';
-    try {
-      setAuthed(localStorage.getItem('kok_admin_authenticated') === 'true');
-    } catch (e) {
-      setAuthed(false);
-    }
     const q = new URLSearchParams(window.location.search).get('date');
     const parsed = q && /^\d{4}-\d{2}-\d{2}$/.test(q) ? parseDate(q) : null;
     const fromLink = !!parsed && parsed.getDay() <= 4;
@@ -169,19 +177,14 @@ export default function KitchenLivePage() {
   }, []);
 
   const loadFamilies = useCallback(async () => {
-    if (!supabase) {
-      setLoadError('The database is not configured.');
-      setFamilies(f => f || []);
-      return;
-    }
     try {
-      const { data, error } = await supabase
+      const { data, error } = await organizerDb
         .from('families')
         .select('*')
         .eq('active', true)
         .order('family_id', { ascending: true });
       if (error) throw error;
-      setFamilies(await attachPauses(supabase, data || []));
+      setFamilies(await attachPauses(organizerDb, data || []));
       setLoadError('');
     } catch (e) {
       console.error('Error loading families:', e);
@@ -191,19 +194,20 @@ export default function KitchenLivePage() {
   }, []);
 
   const loadDate = useCallback(async d => {
-    if (!supabase || !d) return;
+    if (!d) return;
     const v = rowVer.current;
     const [weeks, kitchenRow] = await Promise.all([
-      loadSpecialOrdersForDate(supabase, d).catch(e => {
+      loadSpecialOrdersForDate(organizerDb, d).catch(e => {
         console.error('Error loading special orders:', e);
         return FAILED;
       }),
-      loadKitchenDay(supabase, d).catch(e => {
+      loadKitchenDay(organizerDb, d).catch(e => {
         console.error('Error loading kitchen progress:', e);
         return FAILED;
       })
     ]);
     if (dateRef.current !== d) return;
+    setLive(kitchenRow !== FAILED);
     // A failed read keeps what's already shown (a new date starts empty).
     weeksFailed.current = weeks === FAILED;
     if (weeks !== FAILED) setSpecialWeeks(weeks);
@@ -213,18 +217,20 @@ export default function KitchenLivePage() {
 
   const refreshRow = useCallback(async () => {
     const d = dateRef.current;
-    if (!supabase || !d) return;
+    if (!d) return;
     const v = rowVer.current;
     try {
-      const r = await loadKitchenDay(supabase, d);
+      const r = await loadKitchenDay(organizerDb, d);
+      setLive(true);
       if (dateRef.current === d && rowVer.current === v && !busy(d)) setRow(r);
     } catch (e) {
       console.error('Error refreshing kitchen progress:', e);
+      setLive(false);
     }
   }, []);
 
   // The page was showing "today" and the day has changed: move to the new day
-  // (the date effect then loads it, and the live channel and poll follow).
+  // (the date effect then loads it, and the poll follows).
   const rollDay = useCallback(() => {
     if (!autoDate.current) return false;
     const d = defaultKitchenDate();
@@ -236,82 +242,43 @@ export default function KitchenLivePage() {
   }, []);
 
   useEffect(() => {
-    if (authed) loadFamilies();
-  }, [authed, loadFamilies]);
+    loadFamilies();
+  }, [loadFamilies]);
 
   useEffect(() => {
-    if (!authed || !dateStr) return;
+    if (!dateStr) return;
     dateRef.current = dateStr;
     weeksFailed.current = false;
     setLoadedDate(null);
     setRow(null);
     setSpecialWeeks([]);
     loadDate(dateStr);
-  }, [authed, dateStr, loadDate]);
+  }, [dateStr, loadDate]);
 
-  // Live: when the kitchen PC prints or someone copies the list, this moves.
+  // When the kitchen PC prints or someone copies the list, this moves: the
+  // day is re-checked every few seconds while the page is visible (and at
+  // once when it comes back into view, below).
   useEffect(() => {
-    if (!supabase || !authed || !dateStr) return;
-    const channel = supabase
-      .channel(`kitchen-live-${dateStr}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'kitchen_days' }, payload => {
-        const r = payload.new;
-        if (r && r.delivery_date === dateStr) {
-          rowVer.current += 1;
-          // Mid-save, the save's own read-back (sent once it finishes) brings
-          // in this change too, so it's never lost.
-          if (busy(dateStr)) return;
-          if (payload.eventType === 'INSERT') {
-            // An insert is the empty row a step creates just before it sets its
-            // time; keep the steps already shown so the day doesn't jump back.
-            setRow(prev => {
-              const merged = { ...(prev || {}), ...r };
-              Object.keys(r).forEach(k => {
-                if (r[k] == null && prev?.[k] != null) merged[k] = prev[k];
-              });
-              return merged;
-            });
-          } else {
-            setRow(r);
-          }
-        } else if (payload.eventType === 'DELETE') refreshRow();
-      })
-      .subscribe(status => {
-        const ok = status === 'SUBSCRIBED';
-        setLive(ok);
-        // (Re)connected: catch up on anything missed while it was down.
-        if (ok) refreshRow();
-      });
-    return () => {
-      supabase.removeChannel(channel);
-      setLive(false);
-    };
-  }, [authed, dateStr, refreshRow]);
-
-  // Backup for a dropped live connection (phones drop it when the screen
-  // locks): re-check the day every few seconds, every minute while live, so
-  // a print or copy from the kitchen always shows up here.
-  useEffect(() => {
-    if (!authed || !dateStr) return undefined;
+    if (!dateStr) return undefined;
     const id = setInterval(() => {
       if (document.visibilityState !== 'visible' || rollDay()) return;
       const d = dateRef.current;
       if (busy(d)) return;
       if (weeksFailed.current) loadDate(d);
       else refreshRow();
-    }, live ? 60000 : 10000);
+    }, POLL_MS);
     return () => clearInterval(id);
-  }, [authed, dateStr, live, refreshRow, loadDate, rollDay]);
+  }, [dateStr, refreshRow, loadDate, rollDay]);
 
   useEffect(() => {
     const onVisible = () => {
-      if (document.visibilityState !== 'visible' || !authed || !dateRef.current) return;
+      if (document.visibilityState !== 'visible' || !dateRef.current) return;
       if (!rollDay()) loadDate(dateRef.current);
       loadFamilies();
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [authed, loadDate, loadFamilies, rollDay]);
+  }, [loadDate, loadFamilies, rollDay]);
 
   const day = useMemo(
     () => (families && dateStr ? buildDay(families, specialWeeks, dateStr) : null),
@@ -322,9 +289,11 @@ export default function KitchenLivePage() {
   const stage = stageIndex(row);
   const ready = !!day && loadedDate === dateStr;
 
-  // The 3D scene loads three.js on demand, only on this page.
+  // The 3D scene loads three.js on demand, only on this page (once the day is
+  // known, so its box is on the page).
+  const started = !!dateStr;
   useEffect(() => {
-    if (!authed) return undefined;
+    if (!started) return undefined;
     let cancelled = false;
     let created = null;
     (async () => {
@@ -349,7 +318,7 @@ export default function KitchenLivePage() {
       sceneRef.current = null;
       modelSig.current = '';
     };
-  }, [authed]);
+  }, [started]);
 
   // New day or new bags: rebuild (no animation). Same bags, new step: animate.
   useEffect(() => {
@@ -401,7 +370,7 @@ export default function KitchenLivePage() {
     };
     // A request stuck on a dead connection mustn't hold back updates forever.
     const timer = setTimeout(release, 15000);
-    const ok = await logStage(fn, supabase, d, ...args);
+    const ok = await logStage(fn, organizerDb, d, ...args);
     clearTimeout(timer);
     release();
     if (!ok) showToast('Could not save that step. Check the connection and try again.', 'warn');
@@ -475,7 +444,7 @@ export default function KitchenLivePage() {
   };
 
   // The print tab moves the day to Packing itself as the job starts, the
-  // same as when the kitchen prints; this page follows along live.
+  // same as when the kitchen prints; this page picks it up on its next check.
   const openPrint = silent =>
     window.open(`/admin/print-labels?date=${dateStr}${silent ? '&silent=1' : ''}`, '_blank');
 
@@ -489,41 +458,8 @@ export default function KitchenLivePage() {
   };
 
   // ---------- render ----------
-  if (authed === null || !dateStr) {
+  if (!dateStr) {
     return <div className="kl-page"><div className="kl-center">Loading…</div></div>;
-  }
-
-  if (!authed) {
-    return (
-      <div className="password-screen">
-        <div className="password-card">
-          <h1>Kitchen Live</h1>
-          <p>Enter the admin password</p>
-          <form
-            onSubmit={async e => {
-              e.preventDefault();
-              const result = await loginAdmin(password);
-              if (result.ok) {
-                setAuthed(true);
-                setPasswordError('');
-              } else {
-                setPasswordError(result.error);
-              }
-            }}
-          >
-            <input
-              type="password"
-              placeholder="Admin password"
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              autoFocus
-            />
-            <button type="submit">Enter</button>
-          </form>
-          {passwordError && <p className="password-error">{passwordError}</p>}
-        </div>
-      </div>
-    );
   }
 
   const t = day?.totals;

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import Script from 'next/script';
-import { supabase } from '../../lib/supabase';
+import { organizerDb } from '../../lib/data/client';
 import { computeGroups, groupBadge, isPickup, haversineKm } from '../../lib/groups';
 import { formatAddress, formatNote } from '../../lib/format';
 import {
@@ -12,7 +12,7 @@ import {
 import {
   attachPauses, isDayPaused, activePauses, describePause, pauseWindow, pauseOccurrences, nextDateForDay, anchorDayFor
 } from '../../lib/pauses';
-import { loginAdmin, serverSession } from '../../lib/adminLogin';
+import { useOrganizerSession } from '../../lib/organizerSession';
 import { geocodeUS, geocoderAvailable } from '../../lib/geocode';
 import MailTab from './MailTab';
 import { onSchedule } from '../../lib/day';
@@ -74,7 +74,10 @@ if (typeof window !== 'undefined' && !window.__gmAuthHandlerInstalled) {
 }
 
 export default function AdminPage() {
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  // Logged in = the server says so (admin session cookie), checked on load; a
+  // data request that comes back "log in again" shows the password screen.
+  const { status: sessionStatus, login, retry: retrySession } = useOrganizerSession();
+  const isAuthenticated = sessionStatus === 'ready';
   const [passwordInput, setPasswordInput] = useState('');
   const [passwordError, setPasswordError] = useState('');
   const [families, setFamilies] = useState([]);
@@ -151,22 +154,11 @@ export default function AdminPage() {
     window.history.replaceState(null, '', window.location.pathname);
   }, []);
 
-  useEffect(() => {
-    const auth = localStorage.getItem('kok_admin_authenticated');
-    if (auth === 'true') {
-      setIsAuthenticated(true);
-    }
-    setLoading(false);
-  }, []);
-
-  // Mail tab badge: pending requests + ones needing attention (only when this
-  // browser has a server session; otherwise the tab shows a password box).
+  // Mail tab badge: pending requests + ones needing attention.
   useEffect(() => {
     if (!isAuthenticated) return;
     (async () => {
       try {
-        const session = await serverSession();
-        if (!session.authenticated) return;
         const res = await fetch('/api/mail/requests?view=counts', { credentials: 'same-origin', cache: 'no-store' });
         if (!res.ok) return;
         const { counts } = await res.json();
@@ -273,25 +265,23 @@ export default function AdminPage() {
   }, [activeTab, googleReady, googleFailed]);
 
   const loadFamilies = async () => {
-    if (!supabase) return;
     try {
-      const { data, error } = await supabase
+      const { data, error } = await organizerDb
         .from('families')
         .select('*')
         .order('family_id', { ascending: true });
 
       if (error) throw error;
-      setFamilies(await attachPauses(supabase, data || []));
+      setFamilies(await attachPauses(organizerDb, data || []));
     } catch (error) {
       console.error('Error loading families:', error);
     }
   };
 
   const loadAssignments = async () => {
-    if (!supabase) { setLoading(false); return; }
     try {
       // Load active assignments (not cancelled)
-      const { data, error } = await supabase
+      const { data, error } = await organizerDb
         .from('delivery_assignments')
         .select('*')
         .is('cancelled_at', null)
@@ -301,7 +291,7 @@ export default function AdminPage() {
       setAssignments(data || []);
 
       // Load ALL records including cancelled for history
-      const { data: allData, error: allError } = await supabase
+      const { data: allData, error: allError } = await organizerDb
         .from('delivery_assignments')
         .select('*')
         .order('created_at', { ascending: false });
@@ -317,9 +307,9 @@ export default function AdminPage() {
 
   const handlePasswordSubmit = async (e) => {
     e.preventDefault();
-    const result = await loginAdmin(passwordInput);
+    const result = await login(passwordInput);
     if (result.ok) {
-      setIsAuthenticated(true);
+      setPasswordInput('');
       setPasswordError('');
     } else {
       setPasswordError(result.error);
@@ -390,7 +380,6 @@ export default function AdminPage() {
       return;
     }
 
-    if (!supabase) return;
     setSaving(true);
 
     // If the address was typed by hand (no Places pick → no coords) and isn't
@@ -485,16 +474,16 @@ export default function AdminPage() {
       };
       const save = data =>
         editingId
-          ? supabase.from('families').update(data).eq('id', editingId)
-          : supabase.from('families').insert({ family_id: getNextFamilyId(), ...data });
+          ? organizerDb.from('families').update(data).eq('id', editingId)
+          : organizerDb.from('families').insert({ family_id: getNextFamilyId(), ...data });
 
       let { error } = await save(payload);
       if (error && error.code === '23505' && !editingId) {
         // That family number was just taken (e.g. a request approved in the
         // Mail tab): reload the list and take the next free number.
-        const { data: latest } = await supabase.from('families').select('family_id').order('family_id', { ascending: false }).limit(1);
+        const { data: latest } = await organizerDb.from('families').select('family_id').order('family_id', { ascending: false }).limit(1);
         const next = Math.max(349, latest?.[0]?.family_id ?? 349) + 1;
-        ({ error } = await supabase.from('families').insert({ family_id: next, ...payload }));
+        ({ error } = await organizerDb.from('families').insert({ family_id: next, ...payload }));
       }
       if (error && /unit/i.test(error.message || '')) {
         // families.unit column not migrated yet — save the rest, warn once.
@@ -510,13 +499,13 @@ export default function AdminPage() {
       if (pausesToClear.length || pausesToInsert.length) {
         try {
           for (const c of pausesToClear) {
-            let q = supabase.from('family_pauses').delete().eq('family_id', editingFamily.family_id).eq('kind', c.kind);
+            let q = organizerDb.from('family_pauses').delete().eq('family_id', editingFamily.family_id).eq('kind', c.kind);
             if (c.kind === 'day') q = q.eq('day_name', c.day_name);
             const { error: dErr } = await q;
             if (dErr) throw dErr;
           }
           if (pausesToInsert.length) {
-            const { error: pErr } = await supabase.from('family_pauses').insert(pausesToInsert);
+            const { error: pErr } = await organizerDb.from('family_pauses').insert(pausesToInsert);
             if (pErr) throw pErr;
           }
         } catch (pauseErr) {
@@ -582,10 +571,9 @@ export default function AdminPage() {
   };
 
   const handleResumePause = async (pause) => {
-    if (!supabase) return;
     if (!confirm(`Resume now? This removes: ${describePause(pause)}.`)) return;
     try {
-      const { error } = await supabase.from('family_pauses').delete().eq('id', pause.id);
+      const { error } = await organizerDb.from('family_pauses').delete().eq('id', pause.id);
       if (error) throw error;
       await loadFamilies();
     } catch (error) {
@@ -595,20 +583,19 @@ export default function AdminPage() {
   };
 
   const handleDelete = async (family) => {
-    if (!supabase) return;
     if (!confirm(`Are you sure you want to delete Family #${family.family_id}?\n\n${family.address}`)) {
       return;
     }
 
     try {
-      const { error } = await supabase
+      const { error } = await organizerDb
         .from('families')
         .delete()
         .eq('id', family.id);
 
       if (error) throw error;
       // Pauses are keyed by family number, which getNextFamilyId can reuse.
-      await supabase.from('family_pauses').delete().eq('family_id', family.family_id);
+      await organizerDb.from('family_pauses').delete().eq('family_id', family.family_id);
       await loadFamilies();
     } catch (error) {
       console.error('Error deleting family:', error);
@@ -617,7 +604,6 @@ export default function AdminPage() {
   };
 
   const handleCancelAssignment = async (assignment) => {
-    if (!supabase) return;
     const family = families.find(f => f.family_id === assignment.family_id);
     const familyLabel = family ? `${assignment.family_id} (${family.address})` : `#${assignment.family_id}`;
     const dateLabel = formatDate(assignment.delivery_date);
@@ -626,7 +612,7 @@ export default function AdminPage() {
       : `Cancel ${assignment.volunteer_name}'s sign-up for family ${familyLabel} on ${dateLabel}?`;
     if (!confirm(message)) return;
     try {
-      const { error } = await supabase
+      const { error } = await organizerDb
         .from('delivery_assignments')
         .update({ cancelled_at: new Date().toISOString() })
         .eq('id', assignment.id);
@@ -640,7 +626,6 @@ export default function AdminPage() {
   };
 
   const handleBackfillCoordinates = async () => {
-    if (!supabase) return;
     // Use the Maps JS API Geocoder, not the REST endpoint: Google rejects
     // REST geocoding calls from keys with website/referrer restrictions,
     // while the JS Geocoder honors them.
@@ -671,7 +656,7 @@ export default function AdminPage() {
           failed.push({ family_id: f.family_id, status: 'NO_RESULT' });
           continue;
         }
-        const { error } = await supabase
+        const { error } = await organizerDb
           .from('families')
           .update({ latitude: loc.lat(), longitude: loc.lng() })
           .eq('id', f.id);
@@ -710,7 +695,6 @@ export default function AdminPage() {
   // (Google's formatter drops them), and a row is only rewritten when the
   // re-geocoded location agrees with the stored coordinates.
   const handleFormatAddresses = async () => {
-    if (!supabase) return;
     if (!window.google?.maps?.Geocoder) {
       alert('Google Maps has not loaded on this page — check the API key, then reload and try again.');
       return;
@@ -767,7 +751,7 @@ export default function AdminPage() {
           formatted = parts.join(',');
         }
         if (formatted !== f.address) {
-          const { error } = await supabase
+          const { error } = await organizerDb
             .from('families')
             .update({ address: formatted })
             .eq('id', f.id);
@@ -796,18 +780,17 @@ export default function AdminPage() {
 
   // ---- Special weeks (holiday prep sign-ups) ----
   const loadWeeks = async () => {
-    if (!supabase) return;
     try {
-      const { data, error } = await supabase
+      const { data, error } = await organizerDb
         .from('volunteer_weeks')
         .select('*')
         .order('start_date', { ascending: false });
       if (error) throw error;
       const withDays = await Promise.all(
-        (data || []).map(async w => ({ ...w, days: await loadDaysForWeek(supabase, w.id), orders: [] }))
+        (data || []).map(async w => ({ ...w, days: await loadDaysForWeek(organizerDb, w.id), orders: [] }))
       );
       try {
-        const ordersByWeek = await loadOrdersForWeeks(supabase, withDays.map(w => w.id));
+        const ordersByWeek = await loadOrdersForWeeks(organizerDb, withDays.map(w => w.id));
         withDays.forEach(w => { w.orders = ordersByWeek.get(w.id) || []; });
       } catch (e) {
         console.error('Error loading special orders:', e);
@@ -829,7 +812,6 @@ export default function AdminPage() {
 
   const handleCreateWeek = async (e) => {
     e.preventDefault();
-    if (!supabase) return;
     if (!weekForm.title.trim() || !weekForm.start_date || !weekForm.end_date) {
       alert('Title, start date, and end date are required.');
       return;
@@ -845,7 +827,7 @@ export default function AdminPage() {
     }
     setWeekSaving(true);
     try {
-      const { data: week, error } = await supabase
+      const { data: week, error } = await organizerDb
         .from('volunteer_weeks')
         .insert({
           slug,
@@ -870,7 +852,7 @@ export default function AdminPage() {
           time_label: (d.time_label || '').trim()
         };
       });
-      const { error: dErr } = await supabase.from('volunteer_week_days').insert(rows);
+      const { error: dErr } = await organizerDb.from('volunteer_week_days').insert(rows);
       if (dErr) throw dErr;
       setWeekForm({ title: '', emoji: '🍎', subtitle: '', start_date: '', end_date: '', days: {} });
       await loadWeeks();
@@ -883,9 +865,8 @@ export default function AdminPage() {
   };
 
   const handleToggleWeekActive = async (week) => {
-    if (!supabase) return;
     try {
-      const { error } = await supabase
+      const { error } = await organizerDb
         .from('volunteer_weeks')
         .update({ active: !week.active })
         .eq('id', week.id);
@@ -897,11 +878,10 @@ export default function AdminPage() {
   };
 
   const handleDeleteWeek = async (week) => {
-    if (!supabase) return;
     const count = week.days.reduce((s, d) => s + weekActiveSignups(d).length, 0);
     if (!confirm(`Delete "${week.title}" and its ${count} sign-up${count === 1 ? '' : 's'}? This cannot be undone.`)) return;
     try {
-      const { error } = await supabase.from('volunteer_weeks').delete().eq('id', week.id);
+      const { error } = await organizerDb.from('volunteer_weeks').delete().eq('id', week.id);
       if (error) throw error;
       await loadWeeks();
     } catch (error) {
@@ -911,10 +891,9 @@ export default function AdminPage() {
   };
 
   const handleCancelWeekSignup = async (signup, day) => {
-    if (!supabase) return;
     if (!confirm(`Remove ${signup.volunteer_name} from ${weekDayName(day.date)}?`)) return;
     try {
-      const { error } = await supabase
+      const { error } = await organizerDb
         .from('volunteer_week_signups')
         .update({ cancelled_at: new Date().toISOString() })
         .eq('id', signup.id);
@@ -1015,14 +994,14 @@ export default function AdminPage() {
   };
 
   const handleSaveWeekEdit = async () => {
-    if (!supabase || !weekEdit || editingWeekId == null) return;
+    if (!weekEdit || editingWeekId == null) return;
     const kept = weekEdit.days.filter(d => !d.remove);
     if (!weekEdit.title.trim()) { alert('Title is required.'); return; }
     if (kept.length === 0) { alert('Keep at least one day.'); return; }
     setWeekSaving(true);
     try {
       const dates = kept.map(d => d.date).sort();
-      const { error: wErr } = await supabase
+      const { error: wErr } = await organizerDb
         .from('volunteer_weeks')
         .update({
           title: weekEdit.title.trim(),
@@ -1036,7 +1015,7 @@ export default function AdminPage() {
 
       const toDelete = weekEdit.days.filter(d => d.remove && d.id).map(d => d.id);
       if (toDelete.length) {
-        const { error } = await supabase.from('volunteer_week_days').delete().in('id', toDelete);
+        const { error } = await organizerDb.from('volunteer_week_days').delete().in('id', toDelete);
         if (error) throw error;
       }
       const toRow = d => {
@@ -1049,10 +1028,10 @@ export default function AdminPage() {
       };
       for (const d of kept) {
         if (d.id) {
-          const { error } = await supabase.from('volunteer_week_days').update(toRow(d)).eq('id', d.id);
+          const { error } = await organizerDb.from('volunteer_week_days').update(toRow(d)).eq('id', d.id);
           if (error) throw error;
         } else {
-          const { error } = await supabase
+          const { error } = await organizerDb
             .from('volunteer_week_days')
             .insert({ week_id: editingWeekId, date: d.date, ...toRow(d) });
           if (error) throw error;
@@ -1109,7 +1088,7 @@ export default function AdminPage() {
   };
 
   const handleSaveOrder = async () => {
-    if (!supabase || !orderForm) return;
+    if (!orderForm) return;
     const famNum = orderForm.family_id === '' ? null : parseInt(orderForm.family_id, 10);
     const fam = Number.isFinite(famNum) ? families.find(f => f.family_id === famNum) : null;
     if (famNum != null && !fam) {
@@ -1139,8 +1118,8 @@ export default function AdminPage() {
         delivery_date: orderForm.delivery_date || null
       };
       const q = orderForm.id
-        ? supabase.from('volunteer_week_orders').update(row).eq('id', orderForm.id)
-        : supabase.from('volunteer_week_orders').insert(row);
+        ? organizerDb.from('volunteer_week_orders').update(row).eq('id', orderForm.id)
+        : organizerDb.from('volunteer_week_orders').insert(row);
       const { error } = await q;
       if (error) throw error;
       setOrderForm(null);
@@ -1153,10 +1132,9 @@ export default function AdminPage() {
   };
 
   const handleDeleteOrder = async (order) => {
-    if (!supabase) return;
     if (!confirm(`Delete special order ${orderTitle(order)}?`)) return;
     try {
-      const { error } = await supabase.from('volunteer_week_orders').delete().eq('id', order.id);
+      const { error } = await organizerDb.from('volunteer_week_orders').delete().eq('id', order.id);
       if (error) throw error;
       await loadWeeks();
     } catch (error) {
@@ -1166,9 +1144,8 @@ export default function AdminPage() {
   };
 
   const handleToggleActive = async (family) => {
-    if (!supabase) return;
     try {
-      const { error } = await supabase
+      const { error } = await organizerDb
         .from('families')
         .update({ active: !family.active })
         .eq('id', family.id);
@@ -1223,7 +1200,7 @@ export default function AdminPage() {
     }
 
     nextSevenDays.forEach(date => {
-      const dateStr = date.toISOString().split('T')[0];
+      const dateStr = toDateStr(date);
       const dayName = dayNames[date.getDay()];
       const familiesForDay = activeFamilies.filter(
         f => onSchedule(f, dayName, toDateStr(date)) && !isDayPaused(f, toDateStr(date))
@@ -1339,7 +1316,7 @@ export default function AdminPage() {
   };
 
   const getSignupAssignmentForSlot = (date, familyId) => {
-    const slotKey = `${date.toISOString().split('T')[0]}-${familyId}`;
+    const slotKey = `${toDateStr(date)}-${familyId}`;
     return assignments.find(a => a.slot_key === slotKey) || null;
   };
 
@@ -1414,23 +1391,41 @@ export default function AdminPage() {
   };
 
   // Password Screen
+  if (sessionStatus === 'checking') {
+    return (
+      <div className="password-screen">
+        <div className="password-card"><p>Loading…</p></div>
+      </div>
+    );
+  }
   if (!isAuthenticated) {
     return (
       <div className="password-screen">
         <div className="password-card">
           <h1>Admin Panel</h1>
-          <p>Enter admin password to continue</p>
-          <form onSubmit={handlePasswordSubmit}>
-            <input
-              type="password"
-              placeholder="Admin password"
-              value={passwordInput}
-              onChange={(e) => setPasswordInput(e.target.value)}
-              autoFocus
-            />
-            <button type="submit">Enter</button>
-          </form>
-          {passwordError && <p className="password-error">{passwordError}</p>}
+          {sessionStatus === 'error' ? (
+            <>
+              <p>Couldn’t reach the server. Check the internet connection.</p>
+              <button type="button" onClick={retrySession}>Try again</button>
+            </>
+          ) : sessionStatus === 'not_configured' ? (
+            <p>The admin login isn’t set up on the server yet.</p>
+          ) : (
+            <>
+              <p>Enter admin password to continue</p>
+              <form onSubmit={handlePasswordSubmit}>
+                <input
+                  type="password"
+                  placeholder="Admin password"
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  autoFocus
+                />
+                <button type="submit">Enter</button>
+              </form>
+              {passwordError && <p className="password-error">{passwordError}</p>}
+            </>
+          )}
           <a href="/" style={{ marginTop: '20px', display: 'block', color: '#e07b39' }}>
             ← Back to main site
           </a>

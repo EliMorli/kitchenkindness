@@ -2,7 +2,8 @@
 
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { supabase } from '../../../lib/supabase';
+import { organizerDb } from '../../../lib/data/client';
+import OrganizerGate from '../../OrganizerGate';
 import { computeGroups, groupBadge } from '../../../lib/groups';
 import { formatAddress, formatNote } from '../../../lib/format';
 import { attachPauses, isDayPaused, isSaturdayPaused } from '../../../lib/pauses';
@@ -45,7 +46,6 @@ function PrintLabelsContent() {
   const [families, setFamilies] = useState([]);
   const [specialWeeks, setSpecialWeeks] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [authed, setAuthed] = useState(null); // null = checking
   const [layoutReady, setLayoutReady] = useState(false);
   const [printTriggered, setPrintTriggered] = useState(false);
   // idle | printing | done | no-labels | timeout
@@ -57,33 +57,24 @@ function PrintLabelsContent() {
   const pendingLog = useRef(Promise.resolve());
   const labelRefs = useRef([]);
 
-  // Same lightweight gate as /admin: the page lists family addresses.
-  useEffect(() => {
-    try {
-      setAuthed(localStorage.getItem('kok_admin_authenticated') === 'true');
-    } catch {
-      setAuthed(false);
-    }
-  }, []);
-
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      if (testMode || !supabase) {
+      if (testMode) {
         setLoading(false);
         return;
       }
       try {
-        const { data, error } = await supabase
+        const { data, error } = await organizerDb
           .from('families')
           .select('*')
           .eq('active', true)
           .order('family_id', { ascending: true });
         if (error) throw error;
-        const withPauses = await attachPauses(supabase, data || []); // non-fatal inside
+        const withPauses = await attachPauses(organizerDb, data || []); // non-fatal inside
         if (!cancelled) setFamilies(withPauses);
         try {
-          const weeks = dateStr ? await loadSpecialOrdersForDate(supabase, dateStr) : [];
+          const weeks = dateStr ? await loadSpecialOrdersForDate(organizerDb, dateStr) : [];
           if (!cancelled) setSpecialWeeks(weeks);
         } catch (e) {
           console.error('Error loading special orders:', e);
@@ -207,7 +198,7 @@ function PrintLabelsContent() {
     // browser that never fires afterprint still counts; the admin can undo it.
     // Empty days and the test label never start a real job, so they don't.
     if (!testMode && dateStr && labels.length > 0) {
-      pendingLog.current = logStage(markPrinted, supabase, dateStr, labels.length);
+      pendingLog.current = logStage(markPrinted, organizerDb, dateStr, labels.length);
     }
     const t0 = performance.now();
     window.print();
@@ -234,7 +225,7 @@ function PrintLabelsContent() {
   // prints, so all labels go as ONE multi-page job — the printer still emits
   // each label in turn.) Preview mode never auto-prints; it has a Print button.
   useEffect(() => {
-    if (!silent || pdfMode || loading || !layoutReady || printTriggered || authed !== true) return;
+    if (!silent || pdfMode || loading || !layoutReady || printTriggered) return;
     if (labels.length === 0) {
       setPrintStatus('no-labels');
       reportToOpener('no-labels');
@@ -250,7 +241,7 @@ function PrintLabelsContent() {
       });
     });
     return () => { cancelled = true; };
-  }, [silent, pdfMode, loading, layoutReady, printTriggered, labels.length, authed]);
+  }, [silent, pdfMode, loading, layoutReady, printTriggered, labels.length]);
 
   // Watchdog: with --kiosk-printing, afterprint fires within a couple of
   // seconds. If it hasn't after 20 s, a real print dialog is almost certainly
@@ -288,14 +279,6 @@ function PrintLabelsContent() {
 
   const printAgain = () => runPrintJob();
 
-  if (authed === false) {
-    return (
-      <div style={{ padding: 20, fontFamily: 'system-ui, sans-serif' }}>
-        Please log in to the <a href="/admin">admin</a> first, then use Print labels from the Sign-ups tab.
-      </div>
-    );
-  }
-
   if (!testMode && (!dateStr || !date)) {
     return (
       <div style={{ padding: 20, fontFamily: 'system-ui, sans-serif' }}>
@@ -304,7 +287,7 @@ function PrintLabelsContent() {
     );
   }
 
-  if (loading || authed === null) {
+  if (loading) {
     return <div style={{ padding: 20, fontFamily: 'system-ui, sans-serif' }}>Loading…</div>;
   }
 
@@ -506,10 +489,15 @@ function PrintLabelsContent() {
   );
 }
 
+// The labels list family addresses, so the page needs the admin login
+// (checked on the server). The content mounts only after it, so a silent
+// print tab loads, prints and closes as soon as the login is confirmed.
 export default function PrintLabelsPage() {
   return (
     <Suspense fallback={<div style={{ padding: 20, fontFamily: 'system-ui, sans-serif' }}>Loading…</div>}>
-      <PrintLabelsContent />
+      <OrganizerGate title="Print labels">
+        <PrintLabelsContent />
+      </OrganizerGate>
     </Suspense>
   );
 }
