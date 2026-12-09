@@ -5,13 +5,13 @@ import { SERVER_ONLY_COLUMNS, TABLES } from './schema.js';
 
 // '*' becomes the known columns minus server-only ones, so a browser never
 // receives those even from an organizer query.
-const columnList = (table, columns) =>
-  columns === '*' ? TABLES[table].columns.filter(c => !SERVER_ONLY_COLUMNS.includes(c)).join(',') : columns;
+const columnList = (table, columns, serverOnly) =>
+  columns === '*' ? TABLES[table].columns.filter(c => serverOnly || !SERVER_ONLY_COLUMNS.includes(c)).join(',') : columns;
 
 export function createSupabaseRunner(client) {
   return {
     async run(spec) {
-      const cols = columnList(spec.table, spec.columns);
+      const cols = columnList(spec.table, spec.columns, spec.serverOnly);
       let q = client.from(spec.table);
       if (spec.action === 'select') q = q.select(cols, { count: spec.count ? 'exact' : undefined, head: spec.head });
       else if (spec.action === 'insert') q = q.insert(spec.values);

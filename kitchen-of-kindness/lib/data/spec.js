@@ -18,38 +18,41 @@ const MAX_ROWS_WRITE = 500;
 const isScalar = v => v === null || ['string', 'number', 'boolean'].includes(typeof v);
 const isValue = v => isScalar(v) || (Array.isArray(v) && v.length <= 1000 && v.every(isScalar));
 
-function parseColumns(columns, table) {
+function parseColumns(columns, table, hidden) {
   if (columns == null || columns === '' || columns === '*') return '*';
   if (typeof columns !== 'string') return null;
   const list = columns.split(',').map(c => c.trim()).filter(Boolean);
-  if (!list.length || list.some(c => !TABLES[table].columns.includes(c) || SERVER_ONLY_COLUMNS.includes(c))) return null;
+  if (!list.length || list.some(c => !TABLES[table].columns.includes(c) || hidden.includes(c))) return null;
   return list.join(',');
 }
 
-function checkRow(row, table) {
+function checkRow(row, table, hidden) {
   if (!row || typeof row !== 'object' || Array.isArray(row)) return 'Each row must be an object.';
   for (const [k, v] of Object.entries(row)) {
-    if (!TABLES[table].columns.includes(k) || SERVER_ONLY_COLUMNS.includes(k)) return `Unknown column ${k}.`;
+    if (!TABLES[table].columns.includes(k) || hidden.includes(k)) return `Unknown column ${k}.`;
     if (!isValue(v)) return `Bad value for ${k}.`;
   }
   return '';
 }
 
 // -> { ok: true, spec } (normalized) or { ok: false, error }
-export function checkSpec(input) {
+// serverOnly: true lets server code (never a browser request) use the
+// server-only columns.
+export function checkSpec(input, { serverOnly = false } = {}) {
   const s = input || {};
+  const hidden = serverOnly ? [] : SERVER_ONLY_COLUMNS;
   const fail = error => ({ ok: false, error });
   if (!Object.prototype.hasOwnProperty.call(TABLES, s.table)) return fail('Unknown table.');
   if (!ACTIONS.includes(s.action)) return fail('Unknown action.');
   const t = TABLES[s.table];
-  const columns = parseColumns(s.columns, s.table);
+  const columns = parseColumns(s.columns, s.table, hidden);
   if (!columns) return fail('Unknown column.');
 
   const filters = [];
   for (const f of s.filters || []) {
     if (!Array.isArray(f) || f.length !== 3) return fail('Bad filter.');
     const [op, col, value] = f;
-    if (!OPS.includes(op) || !t.columns.includes(col) || SERVER_ONLY_COLUMNS.includes(col)) return fail('Bad filter.');
+    if (!OPS.includes(op) || !t.columns.includes(col) || hidden.includes(col)) return fail('Bad filter.');
     if (op === 'in' ? !Array.isArray(value) || !isValue(value) : !isScalar(value)) return fail('Bad filter value.');
     if (op === 'is' && value !== null && typeof value !== 'boolean') return fail('Bad filter value.');
     filters.push([op, col, value]);
@@ -72,7 +75,7 @@ export function checkSpec(input) {
     if (s.action === 'update' && Array.isArray(s.values)) return fail('Update takes one object.');
     if (!rows.length || rows.length > MAX_ROWS_WRITE) return fail('Bad values.');
     for (const r of rows) {
-      const err = checkRow(r, s.table);
+      const err = checkRow(r, s.table, hidden);
       if (err) return fail(err);
     }
     values = s.values;
@@ -89,7 +92,7 @@ export function checkSpec(input) {
     ok: true,
     spec: {
       table: s.table, action: s.action, columns, returning: s.action === 'select' || !!s.returning, filters, order, limit,
-      single, count: !!s.count, head: !!s.head, values, onConflict
+      single, count: !!s.count, head: !!s.head, values, onConflict, serverOnly
     }
   };
 }

@@ -35,10 +35,10 @@ export function createMemoryData({ seed = {}, now = () => new Date() } = {}) {
     Object.keys(TABLES).map(t => [t, Math.max(0, ...tables[t].map(r => Number(r.id) || 0))])
   );
 
-  const pick = (row, columns, table) => {
+  const pick = (row, columns, table, serverOnly) => {
     const out = {};
     const cols = columns === '*' ? TABLES[table].columns : columns.split(',');
-    for (const c of cols) if (!SERVER_ONLY_COLUMNS.includes(c)) out[c] = row[c] ?? null;
+    for (const c of cols) if (serverOnly || !SERVER_ONLY_COLUMNS.includes(c)) out[c] = row[c] ?? null;
     return out;
   };
   const conflictWith = (table, row, ignore) =>
@@ -54,7 +54,7 @@ export function createMemoryData({ seed = {}, now = () => new Date() } = {}) {
     }
     if (spec.limit) out = out.slice(0, spec.limit);
     if (!spec.returning) return { data: null, error: null, count };
-    const data = out.map(r => pick(r, spec.columns, spec.table));
+    const data = out.map(r => pick(r, spec.columns, spec.table, spec.serverOnly));
     if (spec.single) {
       if (data.length > 1) return fail('JSON object requested, multiple (or no) rows returned', 'PGRST116');
       if (!data.length) return spec.single === 'maybe' ? { data: null, error: null, count } : fail('JSON object requested, multiple (or no) rows returned', 'PGRST116');

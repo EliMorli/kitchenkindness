@@ -88,3 +88,15 @@ test('browser client builds the same request as the supabase-js calls it replace
   const denied = await organizerDb.from('families').select('*');
   assert.equal(denied.error.code, 'unauthorized');
 });
+
+test('server code can use the claim-code column; browser requests cannot', async () => {
+  const { serverDb } = await import('./serverClient.js');
+  const mem = createMemoryData({ seed: fakeSeed(new Date(2026, 11, 9)) });
+  const db = serverDb(mem);
+  const ins = await db.from('delivery_assignments').insert({ slot_key: '2026-12-09-400', claim_token_hash: 'h1' }).select().single();
+  assert.equal(ins.error, null);
+  assert.equal(ins.data.claim_token_hash, 'h1');
+  const found = await db.from('delivery_assignments').select('id').eq('claim_token_hash', 'h1');
+  assert.equal(found.data.length, 1);
+  assert.equal(checkSpec({ table: 'delivery_assignments', action: 'select', columns: 'claim_token_hash' }).ok, false);
+});
