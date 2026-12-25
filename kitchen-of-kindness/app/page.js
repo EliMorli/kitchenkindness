@@ -10,8 +10,10 @@
 // token can cancel it or mark it delivered.
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { ArrowLeft, ArrowRight, Check, Star } from 'lucide-react';
 import { groupBadge } from '../lib/groups';
 import { parseDate, toDateStr } from '../lib/weeks';
+import Wordmark from './Wordmark';
 
 const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -279,7 +281,7 @@ export default function Home() {
       }
       patchSlot(dateStr, slotId, { taken: true, delivered: false });
       setShowSignupModal(false);
-      showToast(`You're signed up, thank you! 💛 ${WHATSAPP_NOTE}`);
+      showToast(`You're signed up, thank you! ${WHATSAPP_NOTE}`);
       loadSheet();
       return;
     }
@@ -310,7 +312,7 @@ export default function Home() {
         showToast('Your sign-up is cancelled. Thank you for letting us know!');
       } else {
         patchSlot(dateStr, slot.id, { delivered: true });
-        showToast('Delivered. Thank you so much! ✅');
+        showToast('Delivered. Thank you so much!');
       }
       setShowDetailsModal(false);
       loadSheet();
@@ -412,14 +414,17 @@ export default function Home() {
         </div>
         {!slot.taken ? (
           <div className="slot-volunteer">
-            <span className="open-badge">{signUpWindow(date) === 'open' ? 'OPEN - Click to sign up' : 'OPEN'}</span>
+            {/* The tap bubbles up to the row, which opens the sign-up form. */}
+            {signUpWindow(date) === 'open'
+              ? <button type="button" className="slot-signup">Sign up</button>
+              : <span className="open-badge">Open</span>}
           </div>
         ) : mine ? (
           <>
             <div className="slot-volunteer">
               <div className="volunteer-info">
-                <span className="volunteer-name">{slot.delivered ? '✅' : '⭐'} Yours</span>
-                {slot.delivered && <span className="delivered-badge">DELIVERED</span>}
+                <span className="volunteer-name"><Star className="icon" aria-hidden="true" /> Yours</span>
+                {slot.delivered && <span className="delivered-badge"><Check className="icon" aria-hidden="true" /> Delivered</span>}
               </div>
               {!slot.delivered && (
                 <div className="slot-actions">
@@ -432,7 +437,7 @@ export default function Home() {
                         changeOwn(date, slot, 'delivered');
                       }}
                     >
-                      ✓ Mark delivered
+                      Mark delivered
                     </button>
                   )}
                   <button
@@ -448,12 +453,12 @@ export default function Home() {
                 </div>
               )}
             </div>
-            {!slot.delivered && <div className="slot-note">📱 {WHATSAPP_NOTE}</div>}
+            {!slot.delivered && <div className="slot-note">{WHATSAPP_NOTE}</div>}
           </>
         ) : (
           <div className="slot-volunteer">
             <div className="volunteer-info">
-              <span className="volunteer-name">{slot.delivered ? '✅ Delivered' : '✓ Taken'}</span>
+              <span className="volunteer-name"><Check className="icon" aria-hidden="true" /> {slot.delivered ? 'Delivered' : 'Taken'}</span>
             </div>
           </div>
         )}
@@ -476,10 +481,11 @@ export default function Home() {
   const selectedMine = selectedSlot ? isMine(selected.date, selectedSlot) : false;
 
   return (
-    <>
+    <main className="public">
       <header className="header">
-        <h1>🍲 Kitchen of Kindness</h1>
-        <p>Volunteer Delivery Sign-Up</p>
+        <Wordmark />
+        <h1>Volunteer Delivery Sign-Up</h1>
+        <p>After you sign up, the coordinator will send you the address in WhatsApp.</p>
       </header>
 
       {toast && (
@@ -518,7 +524,7 @@ export default function Home() {
           <div className="today-stats-bar">
             <div className="today-date-display">
               <span className="today-day">{formatFullDate(currentDate)}</span>
-              {isToday(currentDate) && <span className="today-badge-large">TODAY</span>}
+              {isToday(currentDate) && <span className="today-badge-large">Today</span>}
             </div>
             <div className="today-stats">
               <div className="today-stat">
@@ -536,11 +542,11 @@ export default function Home() {
             </div>
           </div>
 
-          <div className="main-content">
+          <div>
             {/* Day Navigation */}
             <div className="day-nav">
               <button onClick={() => navigateDay(-1)}>
-                ← Previous Day
+                <ArrowLeft className="icon" aria-hidden="true" /> Previous Day
               </button>
               {!isToday(currentDate) && (
                 <button className="today-btn" onClick={goToToday}>
@@ -548,7 +554,7 @@ export default function Home() {
                 </button>
               )}
               <button onClick={() => navigateDay(1)}>
-                Next Day →
+                Next Day <ArrowRight className="icon" aria-hidden="true" />
               </button>
             </div>
 
@@ -578,13 +584,13 @@ export default function Home() {
             </div>
           </div>
 
-          <div className="main-content">
+          <div>
             <div className="week-nav">
               <button
                 onClick={() => navigateWeek(-1)}
                 disabled={currentWeekStart <= new Date(2026, 0, 25)}
               >
-                ← Previous Week
+                <ArrowLeft className="icon" aria-hidden="true" /> Previous Week
               </button>
               <span className="week-title">
                 Week of {formatDate(currentWeekStart)}, {currentWeekStart.getFullYear()}
@@ -593,7 +599,7 @@ export default function Home() {
                 onClick={() => navigateWeek(1)}
                 disabled={currentWeekStart >= new Date(2026, 5, 28)}
               >
-                Next Week →
+                Next Week <ArrowRight className="icon" aria-hidden="true" />
               </button>
             </div>
 
@@ -603,7 +609,7 @@ export default function Home() {
                   <div className="day-header">
                     <span className="day-name">
                       {dayNames[date.getDay()]}
-                      {isToday(date) && <span className="today-badge">TODAY</span>}
+                      {isToday(date) && <span className="today-badge">Today</span>}
                     </span>
                     <div className="day-date">{formatDate(date)}, {date.getFullYear()}</div>
                   </div>
@@ -616,7 +622,7 @@ export default function Home() {
 
             {stats.filledSlots > 0 && (
               <div className="leaderboard">
-                <h3>🙌 Our Amazing Volunteers</h3>
+                <h3>Our Amazing Volunteers</h3>
                 <p>
                   <strong>{stats.filledSlots}</strong> deliver{stats.filledSlots === 1 ? 'y' : 'ies'} signed up. Thank you!
                 </p>
@@ -630,7 +636,7 @@ export default function Home() {
         <div className="modal-overlay" onClick={() => setShowSignupModal(false)}>
           <div className="modal" onClick={e => e.stopPropagation()}>
             <h2>Sign Up for Delivery</h2>
-            <p className="modal-subtitle">Thank you for volunteering! 💛</p>
+            <p className="modal-subtitle">Thank you for volunteering!</p>
 
             <div className="modal-info">
               <div className="modal-info-row">
@@ -648,7 +654,7 @@ export default function Home() {
               </div>
             </div>
 
-            <p className="slot-note">📱 After you sign up, the coordinator will send you the address in WhatsApp.</p>
+            <p className="slot-note">After you sign up, the coordinator will send you the address in WhatsApp.</p>
 
             <input
               type="text"
@@ -674,7 +680,7 @@ export default function Home() {
               <button className="btn-secondary" onClick={() => setShowSignupModal(false)}>
                 Cancel
               </button>
-              <button className="btn-primary" onClick={handleSignup} disabled={busy}>
+              <button className="btn-primary main-action" onClick={handleSignup} disabled={busy}>
                 {busy ? 'Signing up…' : 'Sign Up'}
               </button>
             </div>
@@ -688,10 +694,10 @@ export default function Home() {
             <h2>{selectedMine ? 'Your Delivery' : 'Delivery Details'}</h2>
             <p className="modal-subtitle">
               {selectedSlot.delivered
-                ? 'This delivery is complete! ✅'
+                ? 'This delivery is complete!'
                 : selectedMine
-                  ? 'Thank you for signing up! 💛'
-                  : 'A volunteer is already taking this one. Thank you! 🙌'}
+                  ? 'Thank you for signing up!'
+                  : 'A volunteer is already taking this one. Thank you!'}
             </p>
 
             <div className="modal-info">
@@ -716,7 +722,7 @@ export default function Home() {
               </div>
             </div>
 
-            {selectedMine && !selectedSlot.delivered && <p className="slot-note">📱 {WHATSAPP_NOTE}</p>}
+            {selectedMine && !selectedSlot.delivered && <p className="slot-note">{WHATSAPP_NOTE}</p>}
 
             <div className="modal-buttons">
               <button className="btn-secondary" onClick={() => setShowDetailsModal(false)}>
@@ -728,7 +734,7 @@ export default function Home() {
                   disabled={busy}
                   onClick={() => changeOwn(selected.date, selectedSlot, 'delivered')}
                 >
-                  ✓ Mark as Delivered
+                  Mark as Delivered
                 </button>
               )}
             </div>
@@ -744,6 +750,6 @@ export default function Home() {
           </div>
         </div>
       )}
-    </>
+    </main>
   );
 }

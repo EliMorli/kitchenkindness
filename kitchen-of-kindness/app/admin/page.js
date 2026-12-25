@@ -14,11 +14,26 @@ import {
 } from '../../lib/pauses';
 import { useOrganizerSession } from '../../lib/organizerSession';
 import { geocodeUS, geocoderAvailable } from '../../lib/geocode';
+import {
+  ArrowLeft, ArrowRight, Calendar, Car, Check, ChefHat, ClipboardList, Clock, Copy, Eye, Gift, HeartHandshake, History, House,
+  Link2, Mail, MapPin, Menu, Pause, Pencil, Phone, Plus, Printer, Radio, StickyNote, TriangleAlert, Users, X
+} from 'lucide-react';
+import Wordmark from '../Wordmark';
 import MailTab from './MailTab';
 import { onSchedule } from '../../lib/day';
 
 const GOOGLE_MAPS_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
 const ALL_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
+const TABS = [
+  { key: 'dashboard', label: 'Dashboard', icon: House },
+  { key: 'signups', label: 'Sign-ups', icon: Calendar },
+  { key: 'assignments', label: 'Assignments', icon: Car },
+  { key: 'volunteers', label: 'Volunteers', icon: HeartHandshake },
+  { key: 'history', label: 'History', icon: History },
+  { key: 'families', label: 'Families', icon: Users },
+  { key: 'weeks', label: 'Special Weeks', icon: Gift },
+  { key: 'mail', label: 'Mail', icon: Mail }
+];
 const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 // Generate dates from Jan 25 to Jun 30, 2026 (Sun-Thu only)
@@ -86,6 +101,7 @@ export default function AdminPage() {
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [activeTab, setActiveTab] = useState('dashboard');
+  const [menuOpen, setMenuOpen] = useState(false); // phones only: the menu under the top bar
   const [filterWeek, setFilterWeek] = useState('all');
   const [historySearch, setHistorySearch] = useState('');
   const [historyFilter, setHistoryFilter] = useState('all');
@@ -147,7 +163,7 @@ export default function AdminPage() {
     };
     setMailNotice(
       result === 'connected'
-        ? ['ok', params.get('switched') ? 'Gmail connected. A different account than before, so mail checking was turned Off: choose Shadow or Live in ⚙ Settings.' : 'Gmail connected.']
+        ? ['ok', params.get('switched') ? 'Gmail connected. A different account than before, so mail checking was turned Off: choose Shadow or Live in Settings.' : 'Gmail connected.']
         : ['error', reasons[params.get('reason')] || 'Couldn’t connect Gmail. Try again.']
     );
     setActiveTab('mail');
@@ -185,12 +201,12 @@ export default function AdminPage() {
       if (!d || d.type !== 'kok-labels-printed') return;
       const what = d.test ? 'test label' : `${d.total} label${d.total === 1 ? '' : 's'}`;
       const text = d.status === 'done'
-        ? `🖨️ Handed ${what} to the printer — watch it print.`
+        ? `Handed ${what} to the printer — watch it print.`
         : d.status === 'no-labels'
           ? 'No labels for that day.'
           : d.status === 'dialog'
-            ? '⚠️ A print dialog opened, so this browser is not in silent-print mode. If you cancelled, nothing printed — see Printer setup.'
-            : '⚠️ Printing did not start — the window was not opened from the silent-print shortcut. See Printer setup.';
+            ? 'A print dialog opened, so this browser is not in silent-print mode. If you cancelled, nothing printed — see Printer setup.'
+            : 'Printing did not start — the window was not opened from the silent-print shortcut. See Printer setup.';
       setPrintToast({ text, kind: d.status === 'done' ? 'ok' : d.status === 'no-labels' ? 'info' : 'warn' });
       setTimeout(() => setPrintToast(null), 8000);
     };
@@ -1402,7 +1418,8 @@ export default function AdminPage() {
     return (
       <div className="password-screen">
         <div className="password-card">
-          <h1>Admin Panel</h1>
+          <Wordmark />
+          <h1>Admin</h1>
           {sessionStatus === 'error' ? (
             <>
               <p>Couldn’t reach the server. Check the internet connection.</p>
@@ -1426,7 +1443,7 @@ export default function AdminPage() {
               {passwordError && <p className="password-error">{passwordError}</p>}
             </>
           )}
-          <a href="/" style={{ marginTop: '20px', display: 'block', color: '#e07b39' }}>
+          <a href="/">
             ← Back to main site
           </a>
         </div>
@@ -1447,65 +1464,30 @@ export default function AdminPage() {
           }}
         />
       )}
-      <header className="admin-header">
-        <h1>Kitchen of Kindness - Admin</h1>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-          <a href="/admin/live" className="admin-live-link">🎮 Kitchen Live</a>
-          <a href="/" className="back-link">← Back to Sign-Up Page</a>
+      <nav className={`nav${menuOpen ? ' nav-open' : ''}`} aria-label="Admin">
+        <Wordmark />
+        <button type="button" className="nav-more" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
+          <Menu className="icon" aria-hidden="true" />{menuOpen ? 'Close' : 'Menu'}
+          {!menuOpen && mailCount ? <span className="tab-count">{mailCount}<span className="sr"> new in Mail</span></span> : null}
+        </button>
+        <div className="nav-links">
+          {TABS.map(({ key, label, icon: Icon }) => (
+            <button
+              key={key}
+              type="button"
+              className={`tab-btn ${activeTab === key ? 'active' : ''}`}
+              aria-current={activeTab === key ? 'page' : undefined}
+              onClick={() => { setActiveTab(key); setMenuOpen(false); window.scrollTo(0, 0); }}
+            >
+              <Icon className="icon" aria-hidden="true" />{label}
+              {key === 'mail' && mailCount ? <span className="tab-count">{mailCount}</span> : null}
+            </button>
+          ))}
+          <a href="/admin/live" className="tab-btn nav-gap"><Radio className="icon" aria-hidden="true" />Kitchen Live</a>
+          <a href="/kitchen" className="tab-btn"><ChefHat className="icon" aria-hidden="true" />Kitchen</a>
+          <a href="/" className="tab-btn"><ArrowLeft className="icon" aria-hidden="true" />Sign-Up Page</a>
         </div>
-      </header>
-
-      {/* Tab Navigation */}
-      <div className="admin-tabs">
-        <button
-          className={`tab-btn ${activeTab === 'dashboard' ? 'active' : ''}`}
-          onClick={() => setActiveTab('dashboard')}
-        >
-          Dashboard
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'signups' ? 'active' : ''}`}
-          onClick={() => setActiveTab('signups')}
-        >
-          Sign-ups
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'assignments' ? 'active' : ''}`}
-          onClick={() => setActiveTab('assignments')}
-        >
-          Assignments
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'volunteers' ? 'active' : ''}`}
-          onClick={() => setActiveTab('volunteers')}
-        >
-          Volunteers
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'history' ? 'active' : ''}`}
-          onClick={() => setActiveTab('history')}
-        >
-          History
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'families' ? 'active' : ''}`}
-          onClick={() => setActiveTab('families')}
-        >
-          Families
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'weeks' ? 'active' : ''}`}
-          onClick={() => setActiveTab('weeks')}
-        >
-          Special Weeks
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'mail' ? 'active' : ''}`}
-          onClick={() => setActiveTab('mail')}
-        >
-          Mail{mailCount ? <span className="tab-count">{mailCount}</span> : null}
-        </button>
-      </div>
+      </nav>
 
       <div className="admin-content">
         {/* Dashboard Tab */}
@@ -1533,7 +1515,7 @@ export default function AdminPage() {
                 </div>
               </div>
 
-              <div className="stats-grid" style={{ marginTop: '16px' }}>
+              <div className="stats-grid" style={{ marginTop: 12 }}>
                 <div className="stat-card highlight">
                   <div className="stat-number">{stats.thisWeekFilled}</div>
                   <div className="stat-label">This Week Sign-ups</div>
@@ -1548,7 +1530,7 @@ export default function AdminPage() {
             {/* Unfilled Slots Alert */}
             {stats.upcomingUnfilled.length > 0 && (
               <section className="admin-alert-section">
-                <h2>⚠️ Unfilled Slots (Next 7 Days)</h2>
+                <h2><TriangleAlert className="icon" aria-hidden="true" /> Unfilled Slots (Next 7 Days)</h2>
                 <p className="alert-subtitle">{stats.upcomingUnfilled.length} slots need volunteers</p>
                 <div className="unfilled-list">
                   {stats.upcomingUnfilled.slice(0, 10).map((slot, idx) => (
@@ -1567,7 +1549,7 @@ export default function AdminPage() {
 
             {stats.upcomingUnfilled.length === 0 && (
               <section className="admin-success-section">
-                <h2>✅ All Slots Filled!</h2>
+                <h2><Check className="icon" aria-hidden="true" /> All Slots Filled!</h2>
                 <p>All delivery slots for the next 7 days have volunteers assigned.</p>
               </section>
             )}
@@ -1620,7 +1602,7 @@ export default function AdminPage() {
                 <div className="today-stats-bar">
                   <div className="today-date-display">
                     <span className="today-day">{formatFullDate(signupsDate)}</span>
-                    {isSameDay(signupsDate) && <span className="today-badge-large">TODAY</span>}
+                    {isSameDay(signupsDate) && <span className="today-badge-large">Today</span>}
                   </div>
                   {(() => {
                     const familiesForDate = getSignupFamiliesForDate(signupsDate);
@@ -1654,7 +1636,7 @@ export default function AdminPage() {
                 </div>
 
                 <div className="day-nav">
-                  <button onClick={() => navigateSignupDay(-1)}>← Previous Day</button>
+                  <button onClick={() => navigateSignupDay(-1)}><ArrowLeft className="icon" aria-hidden="true" /> Previous Day</button>
                   {!isSameDay(signupsDate) && (
                     <button className="today-btn" onClick={goToTodaySignups}>Go to Today</button>
                   )}
@@ -1676,7 +1658,7 @@ export default function AdminPage() {
                           }
                         }}
                       >
-                        {copiedFlash ? '✓ Copied!' : `📋 Copy open IDs (${openIds.length})`}
+                        {copiedFlash ? <><Check className="icon" aria-hidden="true" /> Copied!</> : <><Copy className="icon" aria-hidden="true" /> Copy open IDs ({openIds.length})</>}
                       </button>
                     );
                   })()}
@@ -1685,27 +1667,27 @@ export default function AdminPage() {
                     onClick={() => window.open(`/admin/print-labels?date=${toDateStr(signupsDate)}&silent=1`, '_blank')}
                     title="Sends the day's labels straight to the printer (no dialog when opened from the silent-print shortcut)"
                   >
-                    🖨️ Print labels
+                    <Printer className="icon" aria-hidden="true" /> Print labels
                   </button>
                   <button
                     className="today-btn"
                     onClick={() => window.open(`/admin/print-labels?date=${toDateStr(signupsDate)}`, '_blank')}
                     title="Shows the labels on screen first; Print there sends them to the printer"
                   >
-                    👁 Preview
+                    <Eye className="icon" aria-hidden="true" /> Preview
                   </button>
-                  <button onClick={() => navigateSignupDay(1)}>Next Day →</button>
+                  <button onClick={() => navigateSignupDay(1)}>Next Day <ArrowRight className="icon" aria-hidden="true" /></button>
                 </div>
 
                 {printToast && (
                   <div className={`print-toast ${printToast.kind}`}>
                     {printToast.text}
-                    <button type="button" onClick={() => setPrintToast(null)} aria-label="Dismiss">✕</button>
+                    <button type="button" onClick={() => setPrintToast(null)} aria-label="Dismiss"><X className="icon" aria-hidden="true" /></button>
                   </div>
                 )}
 
                 <details className="printer-setup">
-                  <summary>🖨️ Printer setup (one time, on the kitchen PC)</summary>
+                  <summary>Printer setup (one time, on the kitchen PC)</summary>
                   <ol>
                     <li>
                       <strong>Connect the JADENS and print its test page.</strong> USB is the most reliable. If you
@@ -1772,7 +1754,7 @@ export default function AdminPage() {
                         style={{ margin: '0 6px' }}
                         onClick={() => window.open('/admin/print-labels?test=1&silent=1', '_blank')}
                       >
-                        🧪 Print test label
+                        Print test label
                       </button>
                       — you should get one 4×6 label with no dialog and no URL/date printed on it.
                       <small>
@@ -1783,9 +1765,9 @@ export default function AdminPage() {
                       </small>
                     </li>
                     <li>
-                      <strong>Daily use.</strong> From that shortcut: Sign-ups → Day → <em>🖨️ Print labels</em>. All of the
+                      <strong>Daily use.</strong> From that shortcut: Sign-ups → Day → <em>Print labels</em>. All of the
                       day's labels go to the printer as one job, one label per page, and the tab closes itself.
-                      <em> 👁 Preview</em> shows the labels on screen first (its Print button still prints without a dialog
+                      <em> Preview</em> shows the labels on screen first (its Print button still prints without a dialog
                       from the shortcut; open the admin in your normal browser when you want a real print dialog). The
                       browser can't see printer-side problems (offline, out of labels) — keep an eye on the printer.
                     </li>
@@ -1807,32 +1789,32 @@ export default function AdminPage() {
                           </div>
                           <div className="slot-address">{formatAddress(family.address, family.unit)}</div>
                           <div className="slot-meta">
-                            <span>📋 {formatNote(family.instructions || 'Leave at door')}</span>
-                            {family.contact && <span>📞 {family.contact}</span>}
+                            <span><ClipboardList className="icon" aria-hidden="true" /> {formatNote(family.instructions || 'Leave at door')}</span>
+                            {family.contact && <span><Phone className="icon" aria-hidden="true" /> {family.contact}</span>}
                           </div>
                         </div>
                         {assignment ? (
                           <div className="slot-volunteer">
                             <div className="volunteer-info">
                               <span className="volunteer-name">
-                                {assignment.delivered_at ? '✅' : '✓'} {assignment.volunteer_name}
+                                <Check className="icon" aria-hidden="true" /> {assignment.volunteer_name}
                               </span>
                               {assignment.volunteer_phone && (
-                                <span className="volunteer-phone">📞 {assignment.volunteer_phone}</span>
+                                <span className="volunteer-phone"><Phone className="icon" aria-hidden="true" /> {assignment.volunteer_phone}</span>
                               )}
-                              {assignment.delivered_at && <span className="delivered-badge">DELIVERED</span>}
+                              {assignment.delivered_at && <span className="delivered-badge">Delivered</span>}
                             </div>
                             <button
                               className="admin-cancel-btn"
                               onClick={() => handleCancelAssignment(assignment)}
                               title={assignment.delivered_at ? 'Clear this delivery' : 'Cancel this sign-up'}
                             >
-                              {assignment.delivered_at ? '✕ Clear' : '✕ Cancel'}
+                              <X className="icon" aria-hidden="true" /> {assignment.delivered_at ? 'Clear' : 'Cancel'}
                             </button>
                           </div>
                         ) : (
                           <div className="slot-volunteer">
-                            <span className="open-badge">OPEN</span>
+                            <span className="open-badge">Open</span>
                           </div>
                         )}
                       </div>
@@ -1849,7 +1831,7 @@ export default function AdminPage() {
                     onClick={() => navigateSignupWeek(-1)}
                     disabled={signupsWeekStart <= DELIVERY_RANGE_START}
                   >
-                    ← Previous Week
+                    <ArrowLeft className="icon" aria-hidden="true" /> Previous Week
                   </button>
                   <span className="week-title">
                     Week of {formatShortDate(signupsWeekStart)}, {signupsWeekStart.getFullYear()}
@@ -1858,7 +1840,7 @@ export default function AdminPage() {
                     onClick={() => navigateSignupWeek(1)}
                     disabled={signupsWeekStart >= new Date(2026, 5, 28)}
                   >
-                    Next Week →
+                    Next Week <ArrowRight className="icon" aria-hidden="true" />
                   </button>
                 </div>
 
@@ -1868,7 +1850,7 @@ export default function AdminPage() {
                       <div className="day-header">
                         <span className="day-name">
                           {dayNames[date.getDay()]}
-                          {isSameDay(date) && <span className="today-badge">TODAY</span>}
+                          {isSameDay(date) && <span className="today-badge">Today</span>}
                         </span>
                         <div className="day-date">{formatShortDate(date)}, {date.getFullYear()}</div>
                       </div>
@@ -1886,30 +1868,30 @@ export default function AdminPage() {
                               </div>
                               <div className="slot-address">{formatAddress(family.address, family.unit)}</div>
                               <div className="slot-meta">
-                                <span>📋 {formatNote(family.instructions || 'Leave at door')}</span>
+                                <span><ClipboardList className="icon" aria-hidden="true" /> {formatNote(family.instructions || 'Leave at door')}</span>
                               </div>
                               {assignment ? (
                                 <div className="slot-volunteer">
                                   <div className="volunteer-info">
                                     <span className="volunteer-name">
-                                      {assignment.delivered_at ? '✅' : '✓'} {assignment.volunteer_name}
+                                      <Check className="icon" aria-hidden="true" /> {assignment.volunteer_name}
                                     </span>
                                     {assignment.volunteer_phone && (
-                                      <span className="volunteer-phone">📞 {assignment.volunteer_phone}</span>
+                                      <span className="volunteer-phone"><Phone className="icon" aria-hidden="true" /> {assignment.volunteer_phone}</span>
                                     )}
-                                    {assignment.delivered_at && <span className="delivered-badge">DELIVERED</span>}
+                                    {assignment.delivered_at && <span className="delivered-badge">Delivered</span>}
                                   </div>
                                   <button
                                     className="admin-cancel-btn"
                                     onClick={() => handleCancelAssignment(assignment)}
                                     title={assignment.delivered_at ? 'Clear this delivery' : 'Cancel this sign-up'}
                                   >
-                                    {assignment.delivered_at ? '✕ Clear' : '✕ Cancel'}
+                                    <X className="icon" aria-hidden="true" /> {assignment.delivered_at ? 'Clear' : 'Cancel'}
                                   </button>
                                 </div>
                               ) : (
                                 <div className="slot-volunteer">
-                                  <span className="open-badge">OPEN</span>
+                                  <span className="open-badge">Open</span>
                                 </div>
                               )}
                             </div>
@@ -1957,7 +1939,7 @@ export default function AdminPage() {
               <p>No assignments found for this period.</p>
             ) : (
               <div className="assignments-table">
-                <div className="table-header table-header-6">
+                <div className="table-header">
                   <span>Date</span>
                   <span>Family / Address</span>
                   <span>Volunteer</span>
@@ -1968,7 +1950,7 @@ export default function AdminPage() {
                 {getFilteredAssignments().map(assignment => {
                   const family = families.find(f => f.family_id === assignment.family_id);
                   return (
-                    <div key={assignment.id} className={`table-row table-row-6 ${assignment.delivered_at ? 'delivered' : ''}`}>
+                    <div key={assignment.id} className={`table-row ${assignment.delivered_at ? 'delivered' : ''}`}>
                       <span className="cell-date">{formatDate(assignment.delivery_date)}</span>
                       <span className="cell-family">
                         #{assignment.family_id}
@@ -1978,13 +1960,13 @@ export default function AdminPage() {
                       <span className="cell-phone">{assignment.volunteer_phone || '-'}</span>
                       <span className="cell-date">{formatDateTime(assignment.created_at)}</span>
                       <span className={`cell-status ${assignment.delivered_at ? 'status-delivered' : 'status-pending'}`}>
-                        {assignment.delivered_at ? '✅ Delivered' : '🕐 Pending'}
+                        {assignment.delivered_at ? 'Delivered' : 'Pending'}
                         <button
                           className="admin-cancel-btn"
                           onClick={() => handleCancelAssignment(assignment)}
                           title={assignment.delivered_at ? 'Clear this delivery' : 'Cancel this sign-up'}
                         >
-                          {assignment.delivered_at ? '✕ Clear' : '✕ Cancel'}
+                          <X className="icon" aria-hidden="true" /> {assignment.delivered_at ? 'Clear' : 'Cancel'}
                         </button>
                       </span>
                     </div>
@@ -2097,7 +2079,7 @@ export default function AdminPage() {
                 {stats.volunteers.map(vol => (
                   <div key={vol.name} className="volunteer-card">
                     <div className="volunteer-card-name">{vol.name}</div>
-                    {vol.phone && <div className="volunteer-card-phone">📞 {vol.phone}</div>}
+                    {vol.phone && <div className="volunteer-card-phone">{vol.phone}</div>}
                     <div className="volunteer-card-stats">
                       <span>{vol.count} sign-ups</span>
                       <span>{vol.delivered} delivered</span>
@@ -2128,7 +2110,7 @@ export default function AdminPage() {
                     required
                   />
                   {weekForm.title && weekForm.start_date && (
-                    <small style={{ display: 'block', marginTop: 4, color: '#666' }}>
+                    <small className="muted">
                       Link will be: /week/{slugify(weekForm.title, weekForm.start_date)}
                     </small>
                   )}
@@ -2241,10 +2223,10 @@ export default function AdminPage() {
                         </div>
                         <div className="week-admin-actions">
                           <button onClick={() => copyWeekText(`${week.id}-link`, url)}>
-                            {weekCopied === `${week.id}-link` ? '✓ Copied' : '🔗 Copy link'}
+                            {weekCopied === `${week.id}-link` ? 'Copied' : <><Link2 className="icon" aria-hidden="true" /> Copy link</>}
                           </button>
                           <button onClick={() => copyWeekText(`${week.id}-blurb`, buildWeekBlurb(week))}>
-                            {weekCopied === `${week.id}-blurb` ? '✓ Copied' : '📋 Copy WhatsApp blurb'}
+                            {weekCopied === `${week.id}-blurb` ? 'Copied' : <><Copy className="icon" aria-hidden="true" /> Copy WhatsApp blurb</>}
                           </button>
                           <button
                             onClick={() => {
@@ -2254,10 +2236,10 @@ export default function AdminPage() {
                             }}
                             title="Add a family / box to this week's special orders"
                           >
-                            ➕ Add family
+                            <Plus className="icon" aria-hidden="true" /> Add family
                           </button>
                           <button onClick={() => (editingWeekId === week.id ? cancelEditWeek() : startEditWeek(week))}>
-                            {editingWeekId === week.id ? 'Cancel edit' : '✏️ Edit'}
+                            {editingWeekId === week.id ? 'Cancel edit' : <><Pencil className="icon" aria-hidden="true" /> Edit</>}
                           </button>
                           <button onClick={() => handleToggleWeekActive(week)}>
                             {week.active ? 'Close sign-ups' : 'Reopen'}
@@ -2286,16 +2268,16 @@ export default function AdminPage() {
                             value={weekEdit.subtitle}
                             onChange={e => setWeekEdit(p => ({ ...p, subtitle: e.target.value }))}
                             placeholder="Subtitle (optional)"
-                            style={{ width: '100%', marginBottom: 10, padding: '8px 10px', border: '1px solid #cbd5e1', borderRadius: 8, fontFamily: 'inherit', fontSize: '0.9rem' }}
+                            style={{ marginBottom: 10 }}
                           />
-                          <div style={{ fontSize: '0.78rem', color: '#64748b', margin: '4px 0' }}>
+                          <div className="muted" style={{ margin: '4px 0' }}>
                             Each day: time · spots · unlimited · note. Removed days disappear from the volunteer page.
                           </div>
                           {weekEdit.days.map((d, i) => (
                             <div key={d.date} className={`week-edit-day ${d.remove ? 'removed' : ''}`}>
                               <span>
                                 <strong>{weekDayName(d.date).slice(0, 3)}</strong> {weekShortDate(d.date)}
-                                {d.signups > 0 && <small style={{ color: '#64748b' }}> · {d.signups} signed up</small>}
+                                {d.signups > 0 && <small className="muted"> · {d.signups} signed up</small>}
                               </span>
                               <input
                                 type="text"
@@ -2326,7 +2308,7 @@ export default function AdminPage() {
                                 onChange={e => updateEditDay(i, { note: e.target.value })}
                               />
                               <button type="button" className="admin-cancel-btn" onClick={() => toggleRemoveEditDay(i)}>
-                                {d.remove ? 'Undo' : '✕ Remove'}
+                                {d.remove ? 'Undo' : 'Remove'}
                               </button>
                             </div>
                           ))}
@@ -2336,7 +2318,7 @@ export default function AdminPage() {
                               value={weekEdit.newDate}
                               onChange={e => setWeekEdit(p => ({ ...p, newDate: e.target.value }))}
                             />
-                            <button type="button" onClick={addEditDay} disabled={!weekEdit.newDate}>+ Add day</button>
+                            <button type="button" className="btn-secondary" onClick={addEditDay} disabled={!weekEdit.newDate}><Plus className="icon" aria-hidden="true" /> Add day</button>
                           </div>
                           <div className="form-buttons" style={{ marginTop: 12 }}>
                             <button type="button" className="btn-secondary" onClick={cancelEditWeek} disabled={weekSaving}>Cancel</button>
@@ -2348,7 +2330,7 @@ export default function AdminPage() {
                       )}
                       {editingWeekId !== week.id && (
                         <div className="week-orders">
-                          <h4>✨ Special orders ({week.orders.length}) — extra deliveries the kitchen sees under "Special Week"</h4>
+                          <h4>Special orders ({week.orders.length}) — extra deliveries the kitchen sees under "Special Week"</h4>
                           {week.orders.length === 0 && <div className="order-row"><span className="muted">None yet.</span></div>}
                           {week.orders.map(o => (
                             <div key={o.id} className="order-row">
@@ -2363,7 +2345,7 @@ export default function AdminPage() {
                               </span>
                               <span>
                                 <button type="button" onClick={() => startOrder(week, o)}>Edit</button>
-                                <button type="button" className="danger" onClick={() => handleDeleteOrder(o)}>✕</button>
+                                <button type="button" className="danger" aria-label="Delete order" onClick={() => handleDeleteOrder(o)}><X className="icon" aria-hidden="true" /></button>
                               </span>
                             </div>
                           ))}
@@ -2405,7 +2387,7 @@ export default function AdminPage() {
                             </div>
                           ) : (
                             <div style={{ marginTop: 8 }}>
-                              <button type="button" className="today-btn" onClick={() => startOrder(week, null)}>➕ Add family</button>
+                              <button type="button" className="today-btn" onClick={() => startOrder(week, null)}><Plus className="icon" aria-hidden="true" /> Add family</button>
                             </div>
                           )}
                         </div>
@@ -2416,23 +2398,23 @@ export default function AdminPage() {
                         return (
                           <div key={day.id} className="week-day-row">
                             <div className="day">
-                              {weekDayName(day.date)} <span style={{ color: '#64748b', fontWeight: 500 }}>{weekShortDate(day.date)}</span>
-                              {day.time_label && <div style={{ color: '#0891b2', fontSize: '0.8rem', fontWeight: 600 }}>🕐 {day.time_label}</div>}
-                              {day.note && <div style={{ color: '#b45309', fontSize: '0.8rem', fontWeight: 500 }}>{day.note}</div>}
+                              {weekDayName(day.date)} <span className="muted" style={{ fontWeight: 400 }}>{weekShortDate(day.date)}</span>
+                              {day.time_label && <div style={{ fontWeight: 400 }}><Clock className="icon" aria-hidden="true" /> {day.time_label}</div>}
+                              {day.note && <div className="warn-text" style={{ fontWeight: 400 }}>{day.note}</div>}
                             </div>
                             <div className="cap">
                               {day.capacity == null ? `${signups.length} · ∞` : `${signups.length}/${day.capacity}`}
-                              {left === 0 && <div style={{ color: '#b91c1c', fontSize: '0.75rem' }}>FULL</div>}
+                              {left === 0 && <div style={{ color: 'var(--green)' }}>Full</div>}
                             </div>
                             <div>
                               {signups.length === 0 ? (
-                                <span style={{ color: '#94a3b8' }}>No one yet</span>
+                                <span className="muted">No one yet</span>
                               ) : (
                                 signups.map(s => (
                                   <span key={s.id} className="week-signup">
                                     {s.volunteer_name}
                                     {s.volunteer_phone && <small>· {s.volunteer_phone}</small>}
-                                    <button title="Remove" onClick={() => handleCancelWeekSignup(s, day)}>✕</button>
+                                    <button title="Remove" onClick={() => handleCancelWeekSignup(s, day)}><X className="icon" aria-hidden="true" /></button>
                                   </span>
                                 ))
                               )}
@@ -2466,17 +2448,9 @@ export default function AdminPage() {
                       <button
                         type="button"
                         onClick={() => setGoogleFailed(true)}
-                        style={{
-                          background: 'none',
-                          border: 'none',
-                          color: '#0066cc',
-                          cursor: 'pointer',
-                          textDecoration: 'underline',
-                          fontSize: 12,
-                          padding: 0
-                        }}
+                        className="text-btn"
                       >
-                        ✎ Type manually (disable autocomplete)
+                        Type manually (disable autocomplete)
                       </button>
                     )}
                   </label>
@@ -2494,8 +2468,8 @@ export default function AdminPage() {
                     required
                   />
                   {googleFailed && (
-                    <small style={{ display: 'block', marginTop: '4px', color: '#a05a00' }}>
-                      ⚠️ Address autocomplete off — type the address manually.
+                    <small className="warn-text">
+                      Address autocomplete off — type the address manually.
                     </small>
                   )}
                 </div>
@@ -2510,7 +2484,7 @@ export default function AdminPage() {
                     placeholder="e.g. 127 — leave empty if none"
                     autoComplete="off"
                   />
-                  <small style={{ display: 'block', marginTop: '4px', color: '#666' }}>
+                  <small className="muted">
                     Keep the street address above clean for autocomplete; put the apartment/unit number here.
                   </small>
                 </div>
@@ -2567,8 +2541,8 @@ export default function AdminPage() {
                     ))}
                   </div>
                   {editingFamily && activePauses(editingFamily).length > 0 && (
-                    <small style={{ display: 'block', marginTop: 6, color: '#92400e' }}>
-                      ⏸ Currently paused: {activePauses(editingFamily).map(describePause).join(' · ')}. Turning a day off
+                    <small className="warn-text">
+                      Currently paused: {activePauses(editingFamily).map(describePause).join(' · ')}. Turning a day off
                       again replaces its pause.
                     </small>
                   )}
@@ -2587,12 +2561,12 @@ export default function AdminPage() {
                           week{Number(plan.weeks) === 1 ? '' : 's'} — then {day} comes back by itself
                         </label>
                         {plan.mode === 'temp' && anchorIsToday('day', day) && (
-                          <label style={{ marginLeft: 24 }}>
+                          <label style={{ marginLeft: 30 }}>
                             <input type="checkbox" checked={!!plan.skipThisWeek} onChange={e => setPlan(`day:${day}`, { skipThisWeek: e.target.checked })} />
                             Today's delivery already went out — start next week
                           </label>
                         )}
-                        {plan.mode === 'temp' && <small style={{ display: 'block', marginLeft: 24, color: '#92400e' }}>{previewPause('day', day, plan)}</small>}
+                        {plan.mode === 'temp' && <small style={{ display: 'block', marginLeft: 30 }}>{previewPause('day', day, plan)}</small>}
                         <label>
                           <input type="radio" checked={plan.mode === 'permanent'} onChange={() => setPlan(`day:${day}`, { mode: 'permanent' })} />
                           Remove {day} permanently
@@ -2638,12 +2612,12 @@ export default function AdminPage() {
                           week{Number(plan.weeks) === 1 ? '' : 's'} — then Saturday meals come back by itself
                         </label>
                         {plan.mode === 'temp' && anchorIsToday('saturday', null) && (
-                          <label style={{ marginLeft: 24 }}>
+                          <label style={{ marginLeft: 30 }}>
                             <input type="checkbox" checked={!!plan.skipThisWeek} onChange={e => setPlan('saturday', { skipThisWeek: e.target.checked })} />
                             This week's Saturday bag already went out — start next week
                           </label>
                         )}
-                        {plan.mode === 'temp' && <small style={{ display: 'block', marginLeft: 24, color: '#92400e' }}>{previewPause('saturday', null, plan)}</small>}
+                        {plan.mode === 'temp' && <small style={{ display: 'block', marginLeft: 30 }}>{previewPause('saturday', null, plan)}</small>}
                         <label>
                           <input type="radio" checked={plan.mode === 'permanent'} onChange={() => setPlan('saturday', { mode: 'permanent' })} />
                           Remove Saturday meals permanently
@@ -2691,9 +2665,9 @@ export default function AdminPage() {
                 >
                   {backfillProgress
                     ? backfillProgress.done < backfillProgress.total
-                      ? `⏳ Geocoding ${backfillProgress.done}/${backfillProgress.total}${backfillProgress.current ? ` — #${backfillProgress.current}` : ''}`
-                      : `✓ Done (${backfillProgress.total - backfillProgress.failed.length}/${backfillProgress.total})`
-                    : '🌐 Backfill coordinates'}
+                      ? `Geocoding ${backfillProgress.done}/${backfillProgress.total}${backfillProgress.current ? ` — #${backfillProgress.current}` : ''}`
+                      : `Done (${backfillProgress.total - backfillProgress.failed.length}/${backfillProgress.total})`
+                    : <><MapPin className="icon" aria-hidden="true" /> Backfill coordinates</>}
                 </button>
                 <button
                   type="button"
@@ -2704,9 +2678,9 @@ export default function AdminPage() {
                 >
                   {formatProgress
                     ? formatProgress.done < formatProgress.total
-                      ? `⏳ Formatting ${formatProgress.done}/${formatProgress.total}${formatProgress.current ? ` — #${formatProgress.current}` : ''}`
-                      : `✓ Done (${formatProgress.total - formatProgress.failed.length}/${formatProgress.total})`
-                    : '🧹 Format addresses'}
+                      ? `Formatting ${formatProgress.done}/${formatProgress.total}${formatProgress.current ? ` — #${formatProgress.current}` : ''}`
+                      : `Done (${formatProgress.total - formatProgress.failed.length}/${formatProgress.total})`
+                    : <><Pencil className="icon" aria-hidden="true" /> Format addresses</>}
                 </button>
               </div>
 
@@ -2726,12 +2700,12 @@ export default function AdminPage() {
                       </div>
                       <div className="family-address">{formatAddress(family.address, family.unit)}</div>
                       <div className="family-details">
-                        <span>👥 {family.people_count || '-'} people</span>
-                        {family.contact && <span>📞 {family.contact}</span>}
-                        {family.saturday_meals && <span>🗓 Sat Meals</span>}
+                        <span><Users className="icon" aria-hidden="true" /> {family.people_count || '-'} people</span>
+                        {family.contact && <span><Phone className="icon" aria-hidden="true" /> {family.contact}</span>}
+                        {family.saturday_meals && <span><Calendar className="icon" aria-hidden="true" /> Sat Meals</span>}
                       </div>
                       <div className="family-details">
-                        <span>📋 {family.instructions}</span>
+                        <span><ClipboardList className="icon" aria-hidden="true" /> {family.instructions}</span>
                       </div>
                       {family.delivery_days && family.delivery_days.length < 5 && (
                         <div className="family-days">
@@ -2739,13 +2713,13 @@ export default function AdminPage() {
                         </div>
                       )}
                       {family.notes && (
-                        <div className="family-notes">📝 {family.notes}</div>
+                        <div className="family-notes"><StickyNote className="icon" aria-hidden="true" /> {family.notes}</div>
                       )}
                       {activePauses(family).length > 0 && (
                         <div>
                           {activePauses(family).map(p => (
                             <span key={p.id} className="pause-chip">
-                              ⏸ {describePause(p)}
+                              <Pause className="icon" aria-hidden="true" /> {describePause(p)}
                               <button type="button" onClick={() => handleResumePause(p)}>Resume now</button>
                             </span>
                           ))}
@@ -2769,6 +2743,8 @@ export default function AdminPage() {
         )}
 
         {activeTab === 'mail' && (
+          <>
+          <div className="section-header"><h2>Mail</h2></div>
           <MailTab
             families={families}
             googleReady={googleReady && !googleFailed}
@@ -2776,6 +2752,7 @@ export default function AdminPage() {
             onCounts={c => setMailCount(c?.badge || 0)}
             notice={mailNotice}
           />
+          </>
         )}
       </div>
     </div>

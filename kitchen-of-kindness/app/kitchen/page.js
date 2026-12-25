@@ -2,6 +2,8 @@
 
 import { useState, useEffect } from 'react';
 import { organizerDb } from '../../lib/data/client';
+import { Check, Copy, ListChecks, Printer } from 'lucide-react';
+import Wordmark from '../Wordmark';
 import OrganizerGate from '../OrganizerGate';
 import { groupBadge } from '../../lib/groups';
 import { formatAddress, formatNote } from '../../lib/format';
@@ -144,15 +146,15 @@ function KitchenContent() {
   return (
     <div className="kitchen-container">
       <header className="kitchen-header">
-        <h1>Kitchen of Kindness</h1>
-        <div className="kitchen-summary">
+        <h1><Wordmark /></h1>
+        <div className="kitchen-actions">
           <button
             className="kitchen-copy-btn"
             onClick={handleCopyList}
             disabled={filteredFamilies.length === 0}
             title="Copy the day's groups for the volunteers' WhatsApp group"
           >
-            {copiedFlash ? '\u2713 Copied!' : '\u{1F4CB} Copy list'}
+            {copiedFlash ? <><Check className="icon" aria-hidden="true" /> Copied!</> : <><Copy className="icon" aria-hidden="true" /> Copy list</>}
           </button>
           <button
             className="kitchen-copy-btn"
@@ -160,7 +162,7 @@ function KitchenContent() {
             disabled={filteredFamilies.length === 0}
             title="Copy the day's groups as a checklist with a live claim link on top"
           >
-            {copiedChecklistFlash ? '\u2713 Copied!' : '\u2705 Copy checklist'}
+            {copiedChecklistFlash ? <><Check className="icon" aria-hidden="true" /> Copied!</> : <><ListChecks className="icon" aria-hidden="true" /> Copy checklist</>}
           </button>
           <button
             className="kitchen-copy-btn"
@@ -168,7 +170,7 @@ function KitchenContent() {
             disabled={filteredFamilies.length === 0 && specialOrders.length === 0}
             title="Print this day's labels (regular + special orders). Silent from the kitchen shortcut; needs the admin login once in this browser. Printing moves the day to Packing on Kitchen Live."
           >
-            {printFlash ? '✓ Sent to printer' : '🖨️ Print labels'}
+            {printFlash ? <><Check className="icon" aria-hidden="true" /> Sent to printer</> : <><Printer className="icon" aria-hidden="true" /> Print labels</>}
           </button>
           {isEveryoneDate(dateForSelectedDay()) && (
             <button
@@ -177,20 +179,8 @@ function KitchenContent() {
               disabled={filteredFamilies.length === 0 && specialOrders.length === 0}
               title="Today every family on the list gets a meal: prints everyone's labels."
             >
-              {printFlash ? '✓ Sent to printer' : "🖨️ Print today's orders"}
+              {printFlash ? <><Check className="icon" aria-hidden="true" /> Sent to printer</> : <><Printer className="icon" aria-hidden="true" /> Print today&apos;s orders</>}
             </button>
-          )}
-          <span className="kitchen-summary-item">{filteredFamilies.length} Families</span>
-          {isThursday ? (
-            <>
-              <span className="kitchen-summary-item">{thursdayPeople} Thu People</span>
-              <span className="kitchen-summary-item">{saturdayPeople} Sat People</span>
-            </>
-          ) : (
-            <span className="kitchen-summary-item">{totalPeople} People</span>
-          )}
-          {specialOrders.length > 0 && (
-            <span className="kitchen-summary-item">+{specialOrders.length} special ({specialPeople} ppl)</span>
           )}
         </div>
       </header>
@@ -202,10 +192,25 @@ function KitchenContent() {
             className={`kitchen-day-btn ${selectedDay === day ? 'active' : ''} ${todayStr === day ? 'today' : ''}`}
             onClick={() => setSelectedDay(day)}
           >
-            {day}
-            {todayStr === day && <span className="kitchen-today-dot"></span>}
+            <b>{day.slice(0, 3)}<span>{day.slice(3)}</span></b>
+            {todayStr === day && <small>Today</small>}
           </button>
         ))}
+      </div>
+
+      <div className="kitchen-summary">
+        <span className="kitchen-summary-item"><strong>{filteredFamilies.length}</strong> Families</span>
+        {isThursday ? (
+          <>
+            <span className="kitchen-summary-item"><strong>{thursdayPeople}</strong> Thu People</span>
+            <span className="kitchen-summary-item"><strong>{saturdayPeople}</strong> Sat People</span>
+          </>
+        ) : (
+          <span className="kitchen-summary-item"><strong>{totalPeople}</strong> People</span>
+        )}
+        {specialOrders.length > 0 && (
+          <span className="kitchen-summary-item"><strong>+{specialOrders.length}</strong> special ({specialPeople} ppl)</span>
+        )}
       </div>
 
       <div className="kitchen-table-wrapper">
@@ -234,8 +239,8 @@ function KitchenContent() {
                 </td>
               </tr>
             ) : (
-              filteredFamilies.map((family, idx) => (
-                <tr key={family.id} className={idx % 2 === 0 ? 'row-even' : 'row-odd'}>
+              filteredFamilies.map(family => (
+                <tr key={family.id}>
                   <td className="col-group">
                     <span className={groupBadge(family.group, family).className}>{groupBadge(family.group, family).short}</span>
                   </td>
@@ -293,8 +298,8 @@ function KitchenContent() {
                   </tr>
                 </thead>
                 <tbody>
-                  {week.orders.map((o, idx) => (
-                    <tr key={o.id} className={idx % 2 === 0 ? 'row-even' : 'row-odd'}>
+                  {week.orders.map(o => (
+                    <tr key={o.id}>
                       <td className={`col-id ${o.family_id == null ? 'col-id-text' : ''}`}>{orderTitle(o)}</td>
                       <td className="col-people">{o.people_count || '-'}</td>
                       <td className="col-notes">

@@ -8,6 +8,7 @@
 // ('kok_week_signups'); a day is "yours" when you hold a token for it, and
 // only the token can cancel it.
 
+import { Clock } from 'lucide-react';
 import { use, useEffect, useRef, useState } from 'react';
 import { todayStr, dayName, shortDate, longDate } from '../../../lib/weeks';
 
@@ -314,7 +315,7 @@ export default function WeekPage({ params }) {
                 <div>
                   <div className="wk-card-day">{dayName(day.date)}</div>
                   <div className="wk-card-date">{shortDate(day.date)}</div>
-                  {day.time_label && <div className="wk-card-time">🕐 {day.time_label}</div>}
+                  {day.time_label && <div className="wk-card-time"><Clock className="icon" aria-hidden="true" /> {day.time_label}</div>}
                 </div>
                 <div className="wk-pill-stack">
                   {isToday && <span className="wk-pill today">TODAY</span>}

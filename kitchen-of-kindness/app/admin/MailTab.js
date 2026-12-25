@@ -6,6 +6,7 @@
 // Keys: Y = yes, Shift+Y = yes without the email, N = no, J/K = next/previous.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Lock, Settings } from 'lucide-react';
 import { loginAdmin, logoutAdminServer, serverSession } from '../../lib/adminLogin';
 import { DAYS } from '../../lib/mail/config';
 import { familyDraft, validateFamilyPayload } from '../../lib/mail/fields';
@@ -589,7 +590,7 @@ export default function MailTab({ families = [], onFamiliesChanged, googleReady 
           } else setLoginError(r.error);
         }}
       >
-        <h3>🔒 Mail</h3>
+        <h3>Mail</h3>
         <p>The emails include people’s private details, so Mail asks for the admin password on each device.</p>
         {queue.length > 0 && (
           <p className="mail-notice warn">
@@ -621,7 +622,7 @@ export default function MailTab({ families = [], onFamiliesChanged, googleReady 
   }
   if (sync?.gmail_auth_error) notices.push(['error', sync.gmail_auth_error, sync.google_ready ? connect('Connect Gmail again') : null]);
   if (sync && !sync.has_ai) notices.push(['warn', 'Summaries are off until ANTHROPIC_API_KEY is set in Vercel.']);
-  if (sync?.mode === 'off') notices.push(['info', 'Mail checking is off. Turn it on in ⚙ Settings (start with Shadow to try it safely).']);
+  if (sync?.mode === 'off') notices.push(['info', 'Mail checking is off. Turn it on in Settings (start with Shadow to try it safely).']);
   if (sync?.mode === 'shadow') {
     notices.push(['info', 'Shadow mode: reading and summarizing only. Nothing is sent, Gmail isn’t changed, and Yes doesn’t add families.']);
   }
@@ -654,7 +655,7 @@ export default function MailTab({ families = [], onFamiliesChanged, googleReady 
         <div className="mail-tools">
           <span className="mail-synced">{sync?.last_sync_at ? `Checked ${timeAgo(sync.last_sync_at)}` : 'Not checked yet'}</span>
           <button type="button" className="mail-btn" onClick={() => runSync(false)} disabled={syncing}>
-            {syncing ? 'Checking…' : '↻ Check now'}
+            {syncing ? 'Checking…' : 'Check now'}
           </button>
           <button
             type="button"
@@ -664,10 +665,10 @@ export default function MailTab({ families = [], onFamiliesChanged, googleReady 
               setSettingsOpen(o => !o);
             }}
           >
-            ⚙ Settings
+            <Settings className="icon" aria-hidden="true" /> Settings
           </button>
-          <button type="button" className="mail-btn" title="Lock Mail on this device" onClick={lockMail} disabled={flushing}>
-            {flushing ? 'Saving…' : '🔒'}
+          <button type="button" className="mail-btn" title="Lock Mail on this device" aria-label="Lock Mail on this device" onClick={lockMail} disabled={flushing}>
+            {flushing ? 'Saving…' : <Lock className="icon" aria-hidden="true" />}
           </button>
         </div>
       </div>
@@ -695,7 +696,7 @@ export default function MailTab({ families = [], onFamiliesChanged, googleReady 
       ) : view === 'pending' ? (
         visible.length === 0 ? (
           <div className="mail-empty">
-            🎉 No pending requests.
+            No pending requests.
             {queue.length > 0 && ' Saving your last choices…'}
           </div>
         ) : (
@@ -918,7 +919,7 @@ function RequestCard({
                         <button type="button" className="mail-inline-btn" onClick={onRetryMap}>Try again</button>
                       </>
                     : onMap
-                      ? <>📍 On the map: {geo.formatted_address}{' '}
+                      ? <>On the map: {geo.formatted_address}{' '}
                           {geo.formatted_address !== d.address.trim() && (
                             <button type="button" className="mail-inline-btn" onClick={onUseMapAddress}>
                               Use this
@@ -998,10 +999,10 @@ function RequestCard({
 
       <div className="mail-decide">
         <button type="button" className="mail-yes" onClick={e => onApprove(!e.shiftKey)} title="Y (Shift+Y: without the email)">
-          ✓ Yes, add family
+          Yes, add family
         </button>
         <button type="button" className="mail-no" onClick={onDecline} title="N">
-          ✕ No
+          No
         </button>
         <div className="mail-decide-more">
           <button type="button" className="mail-link" onClick={() => onApprove(false)}>
