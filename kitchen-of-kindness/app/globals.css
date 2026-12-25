@@ -157,6 +157,7 @@ input:not([type='checkbox'], [type='radio']), select, textarea {
 }
 .week-edit-fields input, .week-edit-day input, .week-edit-add input, .week-form-day input, .order-form input, .order-form select,
 .mail-field input, .mail-field select { min-height: 42px; padding: 6px 12px; }
+input:not([type='checkbox'], [type='radio']):disabled, select:disabled, textarea:disabled { border-color: var(--line); background: var(--well); color: var(--soft); }
 input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px solid var(--ink); outline-offset: 0; border-color: var(--ink); }
 input[type='checkbox'], input[type='radio'] { width: 20px; height: 20px; flex: none; accent-color: var(--red); }
 
@@ -214,7 +215,7 @@ input[type='checkbox'], input[type='radio'] { width: 20px; height: 20px; flex: n
 .slot-volunteer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .slot > .slot-family ~ .slot-volunteer { margin-top: 10px; }
 .volunteer-info { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
-.volunteer-name { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+.volunteer-name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
 .volunteer-phone { display: inline-flex; gap: 6px; color: var(--soft); font-size: 0.9375rem; }
 .slot-delivered { background: var(--green-soft); }
 .slot-delivered .volunteer-name { color: var(--green); }
@@ -227,7 +228,7 @@ input[type='checkbox'], input[type='radio'] { width: 20px; height: 20px; flex: n
 
 .leaderboard { margin-top: 28px; padding: 20px 22px; border-radius: 18px; background: var(--green-soft); color: var(--green); }
 .vol-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; padding: 12px 16px; border-radius: var(--r); background: var(--amber); color: var(--amber-ink); }
-.vol-toast { z-index: 1100; }
+.wk-toast.vol-toast { z-index: 1100; } /* above an open pop-up */
 .loading { padding: 80px 20px; text-align: center; color: var(--soft); }
 .loading-spinner { width: 36px; height: 36px; margin: 0 auto 16px; border: 3px solid var(--line); border-top-color: var(--ink); border-radius: 50%; animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -270,6 +271,13 @@ input[type='checkbox'], input[type='radio'] { width: 20px; height: 20px; flex: n
   .nav-links { display: none; width: 100%; padding: 12px 0 6px; }
   .nav-open .nav-links { display: grid; }
   .admin-content { padding: 22px 16px 80px; }
+  html { scroll-padding-top: 84px; } /* jumps to a field stop below the bar */
+}
+@media (max-width: 400px) {
+  .nav { padding-inline: 12px; column-gap: 6px; }
+  .nav .wordmark { gap: 6px; font-size: 1rem; }
+  .nav .wordmark svg { width: 24px; height: 24px; }
+  .nav-more { gap: 6px; padding-inline: 12px; }
 }
 
 .admin-form-section, .admin-list-section, .admin-stats-section { margin-bottom: 40px; }
@@ -297,7 +305,7 @@ input[type='checkbox'], input[type='radio'] { width: 20px; height: 20px; flex: n
 .leaderboard-item { display: flex; align-items: center; gap: 16px; min-height: 56px; padding: 10px 18px; background: var(--paper); }
 .leaderboard-item + .leaderboard-item { border-top: 1px solid var(--line); }
 .leaderboard-rank { min-width: 44px; font-size: 1.25rem; font-weight: 650; font-variant-numeric: tabular-nums; }
-.leaderboard-name { flex: 1; font-weight: 500; }
+.leaderboard-name { flex: 1; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
 .leaderboard-count { color: var(--soft); }
 
 /* Sign-ups by week: the days side by side when there is room */
@@ -325,7 +333,7 @@ input[type='checkbox'], input[type='radio'] { width: 20px; height: 20px; flex: n
 .history-search { flex: 1 1 220px; max-width: 340px; }
 .volunteers-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
 .volunteer-card { padding: 16px 18px; border-radius: var(--r); background: var(--paper); }
-.volunteer-card-name { font-weight: 600; }
+.volunteer-card-name { font-weight: 600; overflow-wrap: anywhere; }
 .volunteer-card-phone { color: var(--soft); }
 .volunteer-card-stats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .volunteer-card-stats span { padding: 2px 10px; border-radius: 99px; background: var(--ground); font-size: 0.875rem; font-weight: 500; }
@@ -350,8 +358,8 @@ input[type='checkbox'], input[type='radio'] { width: 20px; height: 20px; flex: n
 .pause-panel small { color: inherit; }
 
 /* A family is its number first */
-.families-list { display: grid; gap: 10px; }
-.family-card { position: relative; display: grid; gap: 2px; padding: 16px 20px 16px 124px; border-radius: var(--r); background: var(--paper); }
+.families-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.family-card { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 16px 20px 16px 124px; border-radius: var(--r); background: var(--paper); }
 .family-card::before { content: ''; position: absolute; inset: 0 auto 0 104px; border-left: 2px dashed var(--line); }
 .family-card.inactive { background: transparent; box-shadow: inset 0 0 0 1.5px var(--line); }
 .family-card.inactive .family-id { color: var(--soft); }
@@ -361,6 +369,7 @@ input[type='checkbox'], input[type='radio'] { width: 20px; height: 20px; flex: n
 .family-details { display: flex; flex-wrap: wrap; gap: 2px 18px; }
 .family-details:empty { display: none; }
 .family-days, .family-notes { color: var(--soft); }
+.family-details, .family-notes { overflow-wrap: anywhere; }
 .family-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .pause-chip { display: inline-flex; align-items: center; gap: 8px; margin: 6px 6px 0 0; padding: 4px 6px 4px 12px; border-radius: 99px; background: var(--amber); color: var(--amber-ink); font-size: 0.9375rem; font-weight: 500; }
 .pause-chip button { min-height: 28px; padding: 2px 12px; border: 0; border-radius: 99px; background: var(--paper); font-weight: 500; }
@@ -368,7 +377,7 @@ input[type='checkbox'], input[type='radio'] { width: 20px; height: 20px; flex: n
 /* Printer help and messages */
 .printer-setup { margin: 0 0 18px; padding: 12px 18px; border-radius: var(--r); background: var(--paper); }
 .printer-setup summary { cursor: pointer; font-weight: 500; }
-.printer-setup ol { display: grid; gap: 12px; margin: 14px 0 6px 20px; }
+.printer-setup ol { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 14px 0 6px 20px; overflow-wrap: anywhere; }
 .printer-setup small { display: block; margin-top: 6px; color: var(--soft); font-size: 0.9375rem; }
 .printer-setup-cmd { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
 .printer-setup-cmd-name { min-width: 60px; font-weight: 600; }
@@ -438,7 +447,7 @@ input[type='checkbox'], input[type='radio'] { width: 20px; height: 20px; flex: n
 .kitchen-table .col-group .group-badge { min-width: 40px; margin: 0; padding: 1px 12px; font-size: 1.2rem; text-align: center; }
 .kitchen-table .col-id { width: 1%; font-variant-numeric: tabular-nums; }
 .kitchen-table td.col-id { font-size: 1.7rem; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; }
-.kitchen-table .col-id.col-id-text { font-size: 1.2rem; letter-spacing: 0; line-height: 1.4; }
+.kitchen-table .col-id.col-id-text { width: auto; white-space: nowrap; font-size: 1.2rem; letter-spacing: 0; line-height: 1.4; }
 .kitchen-table th.col-people { white-space: normal; }
 .kitchen-table .col-people { width: 1%; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
 .kitchen-table .col-notes { min-width: 200px; }
@@ -601,6 +610,14 @@ input[type='checkbox'], input[type='radio'] { width: 20px; height: 20px; flex: n
 .kl-btn.secondary.done { border-color: var(--green); background: var(--green-soft); color: var(--green); }
 .kl-btn-main { font-size: 1.0625rem; font-weight: 500; white-space: nowrap; }
 .kl-btn-sub { font-size: 0.8125rem; white-space: nowrap; }
+@media (max-width: 420px) {
+  .kl-stage-chip { padding: 6px 10px; font-size: 0.875rem; }
+  .kl-zoom { gap: 4px; }
+  .kl-zoom button { width: 36px; height: 36px; }
+  .kl-dock { gap: 8px; padding-inline: 10px; }
+  .kl-dock .kl-btn { padding-inline: 8px; }
+  .kl-btn-main { font-size: 1rem; }
+}
 .kl-btn.small { flex-direction: row; min-height: 44px; background: var(--ink); color: #fff; }
 .kl-btn.small.ghost { background: var(--paper); color: var(--ink); }
 .kl-row { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -683,12 +700,14 @@ input[type='checkbox'], input[type='radio'] { width: 20px; height: 20px; flex: n
 .mail-simple-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
 /* Toasts and the undo bar sit at the top so they never cover the sticky Yes/No bar. */
 .mail-float { position: fixed; top: calc(12px + env(safe-area-inset-top)); right: 12px; left: 12px; z-index: 70; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+@media (max-width: 900px) { .mail-float { top: calc(76px + env(safe-area-inset-top)); z-index: 19; } } /* below the menu bar */
+@media (max-width: 340px) { .mail-float { top: calc(100px + env(safe-area-inset-top)); } } /* the bar wraps here */
 .mail-toast { display: flex; align-items: center; gap: 14px; width: fit-content; max-width: 520px; padding: 12px 18px; border-radius: var(--r); background: var(--ink); color: #fff; font-weight: 500; pointer-events: auto; }
 .mail-toast.warn { background: var(--red-deep); }
 .mail-login, .mail-setup { display: grid; gap: 14px; width: 100%; max-width: 440px; margin: 24px 0; }
 .mail-login h3, .mail-setup h3 { font-size: 1.5rem; }
-.mail-settings { display: grid; gap: 18px; padding: 22px 24px; border-radius: 18px; background: var(--paper); }
-.mail-settings-status { display: flex; flex-wrap: wrap; gap: 6px 20px; color: var(--soft); }
+.mail-settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 22px 24px; border-radius: 18px; background: var(--paper); }
+.mail-settings-status { display: flex; flex-wrap: wrap; gap: 6px 20px; color: var(--soft); overflow-wrap: anywhere; }
 .mail-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; border: 0; }
 .mail-modes legend { margin-bottom: 6px; font-weight: 500; }
 .mail-mode { display: flex; flex-direction: column; gap: 6px; padding: 14px; border: 1.5px solid var(--line); border-radius: 10px; cursor: pointer; }

@@ -1477,7 +1477,7 @@ export default function AdminPage() {
               type="button"
               className={`tab-btn ${activeTab === key ? 'active' : ''}`}
               aria-current={activeTab === key ? 'page' : undefined}
-              onClick={() => { setActiveTab(key); setMenuOpen(false); }}
+              onClick={() => { setActiveTab(key); setMenuOpen(false); window.scrollTo(0, 0); }}
             >
               <Icon className="icon" aria-hidden="true" />{label}
               {key === 'mail' && mailCount ? <span className="tab-count">{mailCount}</span> : null}
