@@ -1,5 +1,7 @@
 // Public privacy policy (Google's sign-in setup needs a link to one).
 
+import Wordmark from '../Wordmark';
+
 export const metadata = {
   title: 'Privacy Policy · Kitchen of Kindness',
   description: 'How Kitchen of Kindness uses the information people share with us.'
@@ -11,6 +13,7 @@ export default function PrivacyPage() {
   return (
     <main>
       <header className="header">
+        <Wordmark href="/" />
         <h1>Privacy Policy</h1>
         <p>Kitchen of Kindness · last updated {UPDATED}</p>
       </header>

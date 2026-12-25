@@ -217,7 +217,7 @@ export function createKitchenScene(container, { onSelect, reducedMotion = false 
       { y: -0.85 }
     )
   );
-  world.add(mesh(track(new THREE.CylinderGeometry(BASE_R, BASE_R - 0.3, 0.75, 96)), std('#e7edf5'), { y: -0.375, receive: true }));
+  world.add(mesh(track(new THREE.CylinderGeometry(BASE_R, BASE_R - 0.3, 0.75, 96)), std('#dddbd6'), { y: -0.375, receive: true }));
   const disc = (r0, r1, color, y) => {
     const g = track(r0 > 0 ? new THREE.RingGeometry(r0, r1, 120) : new THREE.CircleGeometry(r1, 120));
     g.rotateX(-Math.PI / 2);
@@ -225,8 +225,8 @@ export function createKitchenScene(container, { onSelect, reducedMotion = false 
   };
   world.add(disc(ROAD_OUT, BASE_R - 0.02, '#dcf1e3', 0.002));
   world.add(disc(0, LOT_R, '#f8fafc', 0.004));
-  world.add(disc(LOT_R, ROAD_IN, '#e2e8f0', 0.003));
-  world.add(disc(ROAD_IN, ROAD_OUT, '#c7d1dd', 0.005));
+  world.add(disc(LOT_R, ROAD_IN, '#e6e4df', 0.003));
+  world.add(disc(ROAD_IN, ROAD_OUT, '#cfccc5', 0.005));
   const dashGeo = track(new THREE.BoxGeometry(0.34, 0.01, 0.06));
   for (let i = 0; i < 40; i++) {
     const a = (i / 40) * TAU;
@@ -241,11 +241,11 @@ export function createKitchenScene(container, { onSelect, reducedMotion = false 
   kitchen.position.copy(KITCHEN_POS);
   kitchen.userData.sel = { type: 'kitchen' };
   kitchen.add(mesh(track(new RoundedBoxGeometry(3.4, 1.55, 2.2, 3, 0.08)), std('#ffffff'), { y: 0.775, cast: true, receive: true }));
-  kitchen.add(mesh(track(new THREE.BoxGeometry(3.7, 0.18, 2.5)), std('#0e7490'), { y: 1.62, cast: true }));
+  kitchen.add(mesh(track(new THREE.BoxGeometry(3.7, 0.18, 2.5)), std('#b9040f'), { y: 1.62, cast: true }));
   const ridgeGeo = track(new THREE.BoxGeometry(3.7, 0.07, 0.12));
-  for (let i = 0; i < 6; i++) kitchen.add(mesh(ridgeGeo, std('#0891b2'), { y: 1.74, z: -1.0 + i * 0.4 }));
+  for (let i = 0; i < 6; i++) kitchen.add(mesh(ridgeGeo, std('#e30613'), { y: 1.74, z: -1.0 + i * 0.4 }));
   kitchen.add(mesh(track(new THREE.BoxGeometry(0.62, 0.95, 0.04)), std('#334155'), { y: 0.475, z: 1.11 }));
-  kitchen.add(mesh(track(new THREE.BoxGeometry(1.0, 0.06, 0.42)), std('#f97316'), { y: 1.0, z: 1.3, cast: true }));
+  kitchen.add(mesh(track(new THREE.BoxGeometry(1.0, 0.06, 0.42)), std('#1d1d1b'), { y: 1.0, z: 1.3, cast: true }));
   const winMat = track(new THREE.MeshStandardMaterial({ color: '#bae6fd', emissive: '#7dd3fc', emissiveIntensity: 0.55, roughness: 0.4 }));
   const winGeo = track(new THREE.BoxGeometry(0.55, 0.42, 0.04));
   [-1.05, 1.05].forEach(x => kitchen.add(mesh(winGeo, winMat, { x, y: 0.82, z: 1.11 })));
@@ -257,7 +257,7 @@ export function createKitchenScene(container, { onSelect, reducedMotion = false 
       x.beginPath();
       x.roundRect(4, 4, w - 8, h - 8, 26);
       x.fill();
-      x.fillStyle = '#ea580c';
+      x.fillStyle = '#b9040f';
       x.font = '800 52px system-ui, -apple-system, "Segoe UI", sans-serif';
       x.textAlign = 'center';
       x.textBaseline = 'middle';

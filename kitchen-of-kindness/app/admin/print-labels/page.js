@@ -323,19 +323,20 @@ function PrintLabelsContent() {
           z-index: 10;
         }
         .toolbar button {
-          padding: 8px 14px;
-          font-size: 14px;
+          min-height: 44px;
+          padding: 8px 18px;
+          font-weight: 500;
           cursor: pointer;
-          border-radius: 6px;
-          border: 1px solid #ccc;
-          background: #f7f7f7;
+          border-radius: 99px;
+          border: 1.5px solid var(--ink);
+          background: var(--paper);
         }
-        .toolbar button:hover { background: #efefef; }
-        .toolbar.silent { border-left: 6px solid #0891b2; }
-        .toolbar.silent.done { border-left-color: #10b981; background: #ecfdf5; }
+        .toolbar button:hover { background: var(--ground); }
+        .toolbar.silent { border-left: 6px solid var(--ink); }
+        .toolbar.silent.done { border-left-color: var(--green); background: var(--green-soft); }
         .toolbar.silent strong { font-size: 1.05rem; }
         .toolbar .hint { color: #555; font-size: 12px; max-width: 600px; }
-        .toolbar .hint.warn { color: #92400e; font-weight: 600; }
+        .toolbar .hint.warn { color: var(--amber-ink); font-weight: 600; }
         .label-page {
           width: 4in;
           height: 6in;
@@ -344,6 +345,7 @@ function PrintLabelsContent() {
           box-sizing: border-box;
           background: #fff;
           color: #000;
+          line-height: normal; /* not the site's body text setting */
           border: 1px dashed #aaa;
           display: flex;
           flex-direction: column;

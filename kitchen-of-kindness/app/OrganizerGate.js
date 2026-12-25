@@ -6,8 +6,9 @@
 
 import { useState } from 'react';
 import { useOrganizerSession } from '../lib/organizerSession';
+import Wordmark from './Wordmark';
 
-export default function OrganizerGate({ title = 'Kitchen of Kindness', children }) {
+export default function OrganizerGate({ title = 'Sign in', children }) {
   const { status, login, retry } = useOrganizerSession();
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -24,6 +25,7 @@ export default function OrganizerGate({ title = 'Kitchen of Kindness', children 
   return (
     <div className="password-screen">
       <div className="password-card">
+        <Wordmark />
         <h1>{title}</h1>
         {status === 'error' ? (
           <>
