@@ -3,6 +3,11 @@
 Engineering note for review, 2026-12-09. Stage 1 was approved by the owner.
 Stage 2 (driver sign-in) is not part of this work.
 
+**Status: complete.** The lockdown was applied to production on 2026-12-25 and
+verified: both public site keys get `401` / `42501` on all 8 tables, no public
+policies, grants or Realtime tables remain, and the server role can still read
+and write. The sections below describe production as it was before that.
+
 ## Production, as verified (read-only)
 
 - The live site (kitchenofkindness.app) uses Supabase project
